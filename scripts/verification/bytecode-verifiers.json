@@ -47,7 +47,8 @@
       "reqwestVersion": "0.11.20",
       "fastcryptoRev": "4988a4744fcaf8bc7f60bf660d9a223ed0f54cc6",
       "dependencyVersionPins": {
-        "mio@1.2.0": "1.0.3"
+        "mio@1": "1.0.3",
+        "proptest@1": "1.6.0"
       },
       "sourceVariantPath": "sui-move-wasm/variants/sui-1.26.2/src",
       "tag": "mainnet-v1.26.2",

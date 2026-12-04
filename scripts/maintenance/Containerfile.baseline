@@ -1,0 +1,38 @@
+# Linux/amd64 baseline for the pin in sui-version.json.
+# The Sui source at the pinned commit selects Rust 1.92.
+FROM docker.io/library/rust@sha256:ce021d99731cbf433fd565ad0d6da709864ada6ef6db382075ca27d35ceed5c1 AS rust
+RUN rustup target add --toolchain 1.92.0 wasm32-unknown-unknown
+
+FROM docker.io/library/node@sha256:6f3406bb40734a2cbe3c78c3a5d9a467113b41b7a4c653a8d0534a276c67afdf
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential ca-certificates chromium clang cmake curl git libclang-dev \
+    libssl-dev pkg-config protobuf-compiler && rm -rf /var/lib/apt/lists/*
+
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
+ENV RUSTUP_HOME=/usr/local/rustup \
+    RUSTUP_TOOLCHAIN=1.92.0 \
+    PATH=/usr/local/cargo/bin:$PATH \
+    SUI_CLI=/usr/local/bin/sui \
+    BROWSER_BIN=/usr/bin/chromium
+
+# Sui digest from the official mainnet-v1.71.1 release asset metadata.
+# Binaryen version and digest match the deploy workflow.
+RUN set -eu; \
+    tmp=$(mktemp -d); \
+    curl -fsSL --retry 3 -o "$tmp/sui.tgz" \
+      https://github.com/MystenLabs/sui/releases/download/mainnet-v1.71.1/sui-mainnet-v1.71.1-ubuntu-x86_64.tgz; \
+    printf '%s  %s\n' ca6bc791596d5def88500b653b5db718e72dd0d2b58039ad118f74ef9e6761a5 "$tmp/sui.tgz" | sha256sum -c -; \
+    tar -xzf "$tmp/sui.tgz" -C "$tmp" --wildcards --no-anchored sui; \
+    find "$tmp" -type f -name sui -exec install -m 0755 '{}' /usr/local/bin/sui \;; \
+    sui --version | grep -Eq '^sui 1\.71\.1-2f5992f189cd[0-9a-f]*$'; \
+    curl -fsSL --retry 3 -o "$tmp/binaryen.tgz" \
+      https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-x86_64-linux.tar.gz; \
+    printf '%s  %s\n' 50b9fa62b9abea752da92ec57e0c555fee578760cd237c40107957715d2976ba "$tmp/binaryen.tgz" | sha256sum -c -; \
+    tar -xzf "$tmp/binaryen.tgz" -C "$tmp" binaryen-version_129/bin/wasm-opt; \
+    install -m 0755 "$tmp/binaryen-version_129/bin/wasm-opt" /usr/local/bin/wasm-opt; \
+    rm -rf "$tmp"
+
+USER node
+WORKDIR /workspace
+CMD ["bash"]
