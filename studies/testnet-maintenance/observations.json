@@ -1,0 +1,188 @@
+{
+  "observedUTC": "2026-12-04",
+  "builder": "da1103dfc443d0fa57546acb51f85ce8ad9526aa",
+  "package": "sha512-GUaeAREsa2YOVO9oK8xv3CNtaODBWgpjl4Xc8/YNc4KK1HC8kwl1jwT8ZqJ8Er9iWKojIvSYWwEFTyGMpI8SNQ==",
+  "world": "e1fc7a717326bc921351b5a0380367208fa8c964",
+  "framework": "2a0becb2fcc6989e492981104af67f62f2c9511a",
+  "cli": "1.85.2-e36218779b8c",
+  "releaseSample": [
+    {
+      "tag": "testnet-v1.83.1",
+      "publishedAt": "2026-11-03T19:26:27Z",
+      "commit": "0e0ede4cbf48c6d7654b613f62fdca71542ace03"
+    },
+    {
+      "tag": "mainnet-v1.83.1",
+      "publishedAt": "2026-11-04T20:01:16Z",
+      "commit": "6a567faf6de142afda7c9ceaec2a3133011929e0"
+    },
+    {
+      "tag": "testnet-v1.84.0",
+      "publishedAt": "2026-11-10T19:01:47Z",
+      "commit": "9dc25070cf2ed18bcda1ebb095f39708638195a8"
+    },
+    {
+      "tag": "testnet-v1.84.1",
+      "publishedAt": "2026-11-17T20:35:31Z",
+      "commit": "e83d69069e4023cce4a2dcde2b9c74384418fee1"
+    },
+    {
+      "tag": "mainnet-v1.84.1",
+      "publishedAt": "2026-11-18T20:48:21Z",
+      "commit": "e83d69069e4023cce4a2dcde2b9c74384418fee1"
+    },
+    {
+      "tag": "mainnet-v1.84.2",
+      "publishedAt": "2026-11-20T21:21:48Z",
+      "commit": "fdbc1e0e2ed8626677abc33ce00afa1f23cdfe98"
+    },
+    {
+      "tag": "testnet-v1.85.1",
+      "publishedAt": "2026-11-24T22:28:43Z",
+      "commit": "25e8dad32548bef9386a084f45e5ef233817d81b"
+    },
+    {
+      "tag": "testnet-v1.85.2",
+      "publishedAt": "2026-12-01T20:26:34Z",
+      "commit": "e36218779b8cae73cd5cd3bb07d7eef899385fa1"
+    },
+    {
+      "tag": "mainnet-v1.85.2",
+      "publishedAt": "2026-12-02T20:15:12Z",
+      "commit": "e36218779b8cae73cd5cd3bb07d7eef899385fa1"
+    }
+  ],
+  "nativeSuccessfulDumps": [
+    {
+      "root": "currency",
+      "includeUnpublished": false,
+      "moduleCount": 1,
+      "headers": ["a11ceb0b07000005"],
+      "orderedModuleHashesSha256": "b74dbe0fccda6a37f7339821c650025784be1f542a41db107c85954aaa5bf122",
+      "dependencies": [
+        "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0x0000000000000000000000000000000000000000000000000000000000000002"
+      ],
+      "digest": "873ca3b347b758137ee47a276ae8d0850607a97a66f1d4274cd2be8b7ea1d987",
+      "lockSha256": "71db6d8781d8bdcd1843a6dc737947ae38ac8823d365ec17e335bb5f827ee7d0",
+      "lockUnchanged": true
+    },
+    {
+      "root": "core",
+      "includeUnpublished": false,
+      "moduleCount": 14,
+      "headers": ["a11ceb0b07000005"],
+      "orderedModuleHashesSha256": "dfe2f15835980945091033e65335bc2204746b5e6559543dbf6221f0a4f1b32f",
+      "dependencies": [
+        "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0x0000000000000000000000000000000000000000000000000000000000000002"
+      ],
+      "digest": "390eaf916abda79ffdbfc5d36632444924712ec005fa9e3c8a328f2e7a487f97",
+      "lockSha256": "9e9343fd951bfb7f9750ce9817e2c71fc7db333f64afe1a2aa276f000333bcb7",
+      "lockUnchanged": true
+    },
+    {
+      "root": "character",
+      "includeUnpublished": true,
+      "moduleCount": 15,
+      "headers": ["a11ceb0b07000005"],
+      "orderedModuleHashesSha256": "cb6798c6b25ada6356504896d392c5ccc7fc8a11bca5b7fe3550486a0c4bd870",
+      "dependencies": [
+        "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0x0000000000000000000000000000000000000000000000000000000000000002"
+      ],
+      "digest": "1ca2115a73f58f168d7cb8575120a3575c67ac448c937fc212c6595c8f6da4d0",
+      "lockSha256": "5a33369878899dd74e0d8ffcd32c913f41e55dd8d82e0d3d2108c8005f262add",
+      "lockUnchanged": true
+    },
+    {
+      "root": "inventory",
+      "includeUnpublished": true,
+      "moduleCount": 26,
+      "headers": ["a11ceb0b07000005"],
+      "orderedModuleHashesSha256": "cb858228fb8132f497e64e30d03f4f7b72633ee117238711df0ec11bff63e735",
+      "dependencies": [
+        "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0x0000000000000000000000000000000000000000000000000000000000000002"
+      ],
+      "digest": "58201d1570faa6510562f8615c11e6e8827391e5f26e6bbd2677361f949a1d69",
+      "lockSha256": "a1a325d07f9974595f0db3c50246d7fff029f6081a08493530d13637a3f2b9b5",
+      "lockUnchanged": true
+    }
+  ],
+  "nativeExpectedRejections": {
+    "character": "The package has unpublished dependencies. If you want to publish with unpublished dependencies, please publish them one by one, or (not recommended) pass the `--with-unpublished-dependencies` flag.\n Unpublished dependencies: core",
+    "inventory": "The package has unpublished dependencies. If you want to publish with unpublished dependencies, please publish them one by one, or (not recommended) pass the `--with-unpublished-dependencies` flag.\n Unpublished dependencies: core, creation, power, variant"
+  },
+  "wasmProbe": [
+    {
+      "profile": "lite",
+      "sui": "1.71.1",
+      "cjsVersionApi": "function"
+    },
+    {
+      "name": "currency",
+      "withUnpublishedDependencies": false,
+      "category": "compile",
+      "error": "Bytecode Verification Failed: Sui Module Verification Failure: ExecutionError: ExecutionError { inner: ExecutionErrorInner { kind: SuiMoveVerificationError, source: Some(\"PartialVMError with status UNKNOWN_VERIFICATION_ERROR with sub status 1 and message Invalid object creation in 0000000000000000000000000000000000000000000000000000000000000002::forwarding_address::create. Object created without a newly created UID. The UID must come directly from `sui::object::new`, or `sui::derived_object::claim`. For tests, it can also come from `sui::test_scenario::new_object`\"), command: None } }"
+    },
+    {
+      "name": "core",
+      "withUnpublishedDependencies": false,
+      "category": "compile",
+      "error": "Bytecode Verification Failed: Sui Module Verification Failure: ExecutionError: ExecutionError { inner: ExecutionErrorInner { kind: SuiMoveVerificationError, source: Some(\"PartialVMError with status UNKNOWN_VERIFICATION_ERROR with sub status 1 and message Invalid object creation in 0000000000000000000000000000000000000000000000000000000000000002::forwarding_address::create. Object created without a newly created UID. The UID must come directly from `sui::object::new`, or `sui::derived_object::claim`. For tests, it can also come from `sui::test_scenario::new_object`\"), command: None } }"
+    },
+    {
+      "name": "character",
+      "withUnpublishedDependencies": false,
+      "category": "compile",
+      "error": "Bytecode Verification Failed: Sui Module Verification Failure: ExecutionError: ExecutionError { inner: ExecutionErrorInner { kind: SuiMoveVerificationError, source: Some(\"PartialVMError with status UNKNOWN_VERIFICATION_ERROR with sub status 1 and message Invalid object creation in 0000000000000000000000000000000000000000000000000000000000000002::forwarding_address::create. Object created without a newly created UID. The UID must come directly from `sui::object::new`, or `sui::derived_object::claim`. For tests, it can also come from `sui::test_scenario::new_object`\"), command: None } }"
+    },
+    {
+      "name": "inventory",
+      "withUnpublishedDependencies": false,
+      "category": "compile",
+      "error": "Bytecode Verification Failed: Sui Module Verification Failure: ExecutionError: ExecutionError { inner: ExecutionErrorInner { kind: SuiMoveVerificationError, source: Some(\"PartialVMError with status UNKNOWN_VERIFICATION_ERROR with sub status 1 and message Invalid object creation in 0000000000000000000000000000000000000000000000000000000000000002::forwarding_address::create. Object created without a newly created UID. The UID must come directly from `sui::object::new`, or `sui::derived_object::claim`. For tests, it can also come from `sui::test_scenario::new_object`\"), command: None } }"
+    },
+    {
+      "name": "character",
+      "withUnpublishedDependencies": true,
+      "category": "compile",
+      "error": "Bytecode Verification Failed: Sui Module Verification Failure: ExecutionError: ExecutionError { inner: ExecutionErrorInner { kind: SuiMoveVerificationError, source: Some(\"PartialVMError with status UNKNOWN_VERIFICATION_ERROR with sub status 1 and message Invalid object creation in 0000000000000000000000000000000000000000000000000000000000000002::forwarding_address::create. Object created without a newly created UID. The UID must come directly from `sui::object::new`, or `sui::derived_object::claim`. For tests, it can also come from `sui::test_scenario::new_object`\"), command: None } }"
+    },
+    {
+      "name": "inventory",
+      "withUnpublishedDependencies": true,
+      "category": "compile",
+      "error": "Bytecode Verification Failed: Sui Module Verification Failure: ExecutionError: ExecutionError { inner: ExecutionErrorInner { kind: SuiMoveVerificationError, source: Some(\"PartialVMError with status UNKNOWN_VERIFICATION_ERROR with sub status 1 and message Invalid object creation in 0000000000000000000000000000000000000000000000000000000000000002::forwarding_address::create. Object created without a newly created UID. The UID must come directly from `sui::object::new`, or `sui::derived_object::claim`. For tests, it can also come from `sui::test_scenario::new_object`\"), command: None } }"
+    },
+    {
+      "profile": "full",
+      "sui": "1.71.1",
+      "cjsVersionApi": "function"
+    },
+    {
+      "profile": "verification",
+      "sui": "1.71.1",
+      "cjsVersionApi": "function"
+    }
+  ],
+  "prepare": {
+    "testnet": {
+      "tag": "testnet-v1.85.2",
+      "seconds": 36,
+      "processExit": 1,
+      "cargoExit": 101,
+      "hasPatchState": false,
+      "diagnostic": "feature `testing` includes `dep:tokio-stream`, but `tokio-stream` is not an optional dependency"
+    },
+    "mainnet": {
+      "tag": "mainnet-v1.85.2",
+      "seconds": 34,
+      "processExit": 1,
+      "cargoExit": 101,
+      "hasPatchState": false,
+      "diagnostic": "feature `testing` includes `dep:tokio-stream`, but `tokio-stream` is not an optional dependency"
+    }
+  }
+}
