@@ -56,6 +56,8 @@ For code or documentation changes, keep claims tied to verified behavior. Do not
 
 When adding a parity-sensitive integration test, update `test/integration/run.mjs`, the representative package scripts when needed, and this guide's required verification list in the same change.
 
+For the fixed mainnet maintenance baseline, run `npm run test:maintenance:mainnet` after preparing and building lite and full with `mainnet-v1.71.1`. Use the checksum-verified official CLI for that commit. This compares the `Basics` fixture's ordered bytecode and dependency IDs, digest, generated lockfile, and full root unit-test output. It is separate from the general parity suite and does not certify other releases.
+
 `testMovePackage` is a full-artifact API. Do not add public test-runner options or lite/root exports only to satisfy integration tests. The unit-test output parity case covers the currently exposed full API behavior.
 
 Publication update helpers consume successful external execution results and prepared build outputs. Do not add DApp Kit, wallet, signer, gas, sender, PTB execution, transaction-construction helpers, or non-CLI synthetic file creation to satisfy browser deployment examples.

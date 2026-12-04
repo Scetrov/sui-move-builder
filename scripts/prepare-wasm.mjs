@@ -15,6 +15,7 @@ import {
   deletePatchState,
   writePatchState,
 } from "./wasm/context.mjs";
+import { redirectHollowDependency } from "./wasm/hollow-dependency.mjs";
 
 const context = createWasmBuildContext();
 const {
@@ -1358,32 +1359,15 @@ panic = "abort"
               }
             }
 
-            const escapedItem = item.replace(/-/g, "[\\-]");
-            const blockRegex = new RegExp(
-              `^\\s*${escapedItem}\\s*=[\\s\\S]*?\\n(?=\\s*[\\w\\-\\.]+\\s*=|\\s*\\[|\\s*$)`,
-              "gm"
+            const redirected = redirectHollowDependency(
+              content,
+              item,
+              namedStubDir
             );
-
-            if (blockRegex.test(content)) {
-              console.log(`    Hollowing out ${item} block in ${fullPath}`);
-              content = content.replace(
-                blockRegex,
-                `${item} = { path = "${namedStubDir}", default-features = false }\n`
-              );
+            if (redirected !== content) {
+              console.log(`    Hollowing out ${item} in ${fullPath}`);
+              content = redirected;
               changed = true;
-            } else {
-              const singleRegex = new RegExp(
-                `^\\s*${escapedItem}\\s*=[[^\\n]*`,
-                "gm"
-              );
-              if (singleRegex.test(content)) {
-                console.log(`    Hollowing out ${item} single in ${fullPath}`);
-                content = content.replace(
-                  singleRegex,
-                  `${item} = { path = "${namedStubDir}", default-features = false }`
-                );
-                changed = true;
-              }
             }
 
             // 2. STRIP FROM FEATURES & INLINE TABLES:

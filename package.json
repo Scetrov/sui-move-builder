@@ -84,6 +84,7 @@
     "dev:browser-parity": "node test/browser-parity-server.mjs",
     "test": "node test/integration/run.mjs default",
     "test:parity": "node test/integration/run.mjs parity",
+    "test:maintenance:mainnet": "node test/integration/run.mjs maintenance-mainnet-parity",
     "test:audit": "node test/integration/run.mjs audit",
     "test:browser": "node test/integration/run.mjs browser",
     "release:check": "npm run typecheck && npm run lint && npm run format:check && npm run test",

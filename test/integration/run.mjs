@@ -63,6 +63,7 @@ const caseFiles = new Map([
   ["unit-test-output-parity", "test_output_parity_test.mjs"],
   ["unit-test-modes", "test_modes_test.mjs"],
   ["unit-test-ownership", "test_ownership_test.mjs"],
+  ["maintenance-mainnet-parity", "maintenance_mainnet_parity_test.mjs"],
 ]);
 
 function runNode(args) {

@@ -12,7 +12,7 @@ impl StubMetric {
 pub struct Metrics {
     pub system_invariant_violations: StubMetric,
 }
-pub fn get_metrics() -> Option<Metrics> { None }
+pub fn get_metrics() -> Option<&'static Metrics> { None }
 pub mod histogram {
     #[derive(Clone)]
     pub struct Histogram;

@@ -221,8 +221,13 @@ const preservedResult = assertOk(
   ),
   "other environment preservation"
 );
-if (!preservedResult.moveLock.includes("[pinned.devnet.Other]")) {
-  throw new Error("Expected other pinned environments to be preserved");
+const devnetStart = preservedResult.moveLock.indexOf("[pinned.devnet.Other]");
+const mainnetStart = preservedResult.moveLock.indexOf("[pinned.mainnet.");
+if (devnetStart < 0 || mainnetStart < 0 || devnetStart >= mainnetStart) {
+  throw new Error("Expected preserved and generated environments in CLI order");
+}
+if (!preservedResult.moveLock.slice(0, mainnetStart).endsWith("deps = {}\n\n")) {
+  throw new Error("Expected one blank line between pinned environments");
 }
 if (preservedResult.moveLock.includes("[pinned.mainnet.OldRoot]")) {
   throw new Error("Expected current environment pins to be regenerated");

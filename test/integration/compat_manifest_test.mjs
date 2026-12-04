@@ -1,8 +1,33 @@
+import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadCompatManifest } from "../../scripts/wasm/compat-manifest.mjs";
+import { redirectHollowDependency } from "../../scripts/wasm/hollow-dependency.mjs";
+
+const stubPath = "/stubs/tokio-stream-hollow-stub";
+const upstreamDependency = `
+[features]
+testing = ["dep:tokio-stream"]
+
+[dependencies]
+tokio-stream = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio-stream.workspace = true
+`;
+assert.equal(
+  redirectHollowDependency(upstreamDependency, "tokio-stream", stubPath),
+  upstreamDependency.replace(
+    "{ workspace = true, optional = true }",
+    `{ path = "${stubPath}", default-features = false, optional = true }`
+  )
+);
+assert.equal(
+  redirectHollowDependency('tokio-stream = "0.1"', "tokio-stream", stubPath),
+  `tokio-stream = { path = "${stubPath}", default-features = false }`
+);
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -42,6 +67,27 @@ if (prepareScript.includes("contains debug prints")) {
 
 async function pathExists(filePath) {
   return Boolean(await fs.stat(filePath).catch(() => false));
+}
+
+const upstreamMetrics = path.join(
+  sourceRoot,
+  "crates/mysten-metrics/src/lib.rs"
+);
+if (await pathExists(upstreamMetrics)) {
+  const compatMetrics = path.join(
+    compatDir,
+    `${manifest.stubTemplates["mysten-metrics"]}.rs`
+  );
+  const signature = /^pub fn get_metrics\(\) -> [^{\n]+/m;
+  const expected = (await fs.readFile(upstreamMetrics, "utf8"))
+    .match(signature)?.[0]
+    .trim();
+  assert.ok(expected, "Pinned Sui must expose mysten_metrics::get_metrics");
+  assert.equal(
+    (await fs.readFile(compatMetrics, "utf8")).match(signature)?.[0].trim(),
+    expected,
+    "The metrics stub must match the pinned get_metrics signature"
+  );
 }
 
 function exportedPublicFunctions(source) {
