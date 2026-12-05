@@ -8,7 +8,7 @@
     "commit": "e36218779b8cae73cd5cd3bb07d7eef899385fa1"
   },
   "packageVersion": "0.5.1",
-  "image": "localhost/sui-move-builder-frozen-rehearsal:1.85.2@sha256:35f40ade7b79e5d9c3c4bd0aa4c883030bdcd2042c6283546104b6710371e612",
+  "image": "ghcr.io/scetrov/sui-move-builder-maintenance@sha256:38212217c50e4730e95c27cd36a4bb935ab6d920b46e108066aadc8d4c0386b1",
   "cli": {
     "url": "https://github.com/MystenLabs/sui/releases/download/testnet-v1.85.2/sui-testnet-v1.85.2-ubuntu-x86_64.tgz",
     "sha256": "674cd6c45b025242be13d70dc97e13924f1ac161ea1e5be048d28f02994c046f"
