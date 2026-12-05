@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "f8450c4365ae7106b94ffd6c3a5a6524ef2525e8",
+  "lane": "testnet",
+  "sui": {
+    "version": "1.85.2",
+    "tag": "testnet-v1.85.2",
+    "commit": "e36218779b8cae73cd5cd3bb07d7eef899385fa1"
+  },
+  "packageVersion": "0.5.1",
+  "image": "localhost/sui-move-builder-frozen-rehearsal:1.85.2@sha256:35f40ade7b79e5d9c3c4bd0aa4c883030bdcd2042c6283546104b6710371e612",
+  "cli": {
+    "url": "https://github.com/MystenLabs/sui/releases/download/testnet-v1.85.2/sui-testnet-v1.85.2-ubuntu-x86_64.tgz",
+    "sha256": "674cd6c45b025242be13d70dc97e13924f1ac161ea1e5be048d28f02994c046f"
+  },
+  "rustVersion": "1.98.1",
+  "binaryenSha256": "50b9fa62b9abea752da92ec57e0c555fee578760cd237c40107957715d2976ba",
+  "npmLockSha256": "9ddf2b2b352db1c90e69452614e16bb2a7324d7afcc5394ae7ce6cc8126c6bf5",
+  "fixtures": [
+    {
+      "id": "world-contracts",
+      "sha256": "a02a91d3df43a4edde5d2ceb6f83b06eb8fd2bf16e370b0e3751258140b1761e"
+    },
+    {
+      "id": "world-framework",
+      "sha256": "85ecccbb141099d5bfa85e41e806b88ac71b54896f6118b61c534b235841e1d8"
+    }
+  ],
+  "wasmOverrides": {
+    "SUI_WASM_FASTCRYPTO_REV": "a58b2984d6ac827b40c48fc0f2478a46569b5b17",
+    "SUI_WASM_TOKIO_VERSION": "1.54.1"
+  },
+  "cargoLocks": {
+    "maintenance-inputs/cargo/current.lock": "3c3a5179452f91fd08c35ddc5dc1f86f768f349d5fb3569886b5557cdfb41e9f",
+    "maintenance-inputs/cargo/sui-1.26.2.lock": "d99cb390cbdbe79b7a9a27f39a92b5102225a91618153576dd2f14320a56a663",
+    "maintenance-inputs/cargo/sui-1.58.3-v6.lock": "f77a924f3d3cd7934fa228ac0259f9116fe5a52436d67d9edb614d77dba28928"
+  }
+}
