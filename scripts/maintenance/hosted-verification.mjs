@@ -74,13 +74,14 @@ try {
   const reviewedPath = path.join(stateDirectory, "reviewed-recipes.json");
   await fs.writeFile(
     reviewedPath,
-    JSON.stringify({ schemaVersion: 1, recipes: approved.recipes }),
+    JSON.stringify({
+      schemaVersion: 2,
+      baseCommits: policy.reviewedBaseCommits,
+      recipes: approved.recipes,
+    }),
     { mode: 0o600 }
   );
-  const reviewed = await loadReviewedRecipes(
-    stateDirectory,
-    policy.reviewedBaseCommit
-  );
+  const reviewed = await loadReviewedRecipes(stateDirectory);
   const recipes = reviewed.recipes.filter(
     ({ candidate }) => candidate === event.headSha
   );

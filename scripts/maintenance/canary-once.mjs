@@ -32,7 +32,7 @@ const minFree = 20n * 1024n ** 3n;
 if (bavail * bsize < minFree)
   throw new Error("Canary state filesystem needs at least 20 GiB free");
 const repo = fileURLToPath(new URL("../..", import.meta.url));
-const reviewed = await loadReviewedRecipes(directory, reviewedRecipeId);
+const reviewed = await loadReviewedRecipes(directory);
 const ledger = await runCanary({
   stateDir: directory,
   recipeHash: digest(JSON.stringify([reviewedRecipeId, reviewed.text])),

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { digest } from "./candidate-policy.mjs";
+import { assertReviewedBase, digest } from "./candidate-policy.mjs";
 
 const fullCommit = /^[0-9a-f]{40}$/;
 const sha256 = /^[0-9a-f]{64}$/;
@@ -121,11 +121,7 @@ export function assertVerifiedHandoff({ event, tag, status, claim }, policy) {
     "Receipt does not name its tag commit"
   );
   assert.match(claim.upstreamCommit, fullCommit);
-  assert.equal(
-    claim.baseCommit,
-    policy.reviewedBaseCommit,
-    "Candidate is outside the reviewed recipe"
-  );
+  assertReviewedBase(claim.baseCommit, claim.lane, policy.reviewedBaseCommits);
   assert.equal(
     claim.packageName,
     policy.packageName,

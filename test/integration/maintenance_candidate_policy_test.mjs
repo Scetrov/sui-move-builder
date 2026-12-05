@@ -5,14 +5,21 @@ import path from "node:path";
 import {
   assertCandidateOverrides,
   assertCandidateRuntime,
+  assertPublicVerifierLocks,
   candidateManifestPath,
   digest,
   verifyCandidateChanges,
 } from "../../scripts/maintenance/candidate-policy.mjs";
 import {
+  assertReviewedFixtures,
+  captureFixtureHashes,
+} from "../../scripts/maintenance/fixture-evidence.mjs";
+import { loadReviewedRecipes } from "../../scripts/maintenance/reviewed-runner.mjs";
+import {
   assertEffectiveCargoLock,
   readFrozenCargoLock,
 } from "../../scripts/wasm/frozen-lock.mjs";
+import { loadBytecodeVerifierManifest } from "../../scripts/verification/bytecode-verifier-manifest.mjs";
 
 const json = (value) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 const cargoPath = "maintenance-inputs/cargo/current.lock";
@@ -85,6 +92,28 @@ function verify(edits = [], extraPaths = [], recipe = expected) {
 }
 
 verify();
+const { manifest: verifierManifest } = loadBytecodeVerifierManifest();
+const routedLocks = [
+  cargoPath,
+  "maintenance-inputs/cargo/sui-1.26.2.lock",
+  "maintenance-inputs/cargo/sui-1.58.3-v6.lock",
+];
+assert.equal(
+  assertPublicVerifierLocks(verifierManifest, routedLocks).length,
+  2
+);
+assert.throws(
+  () => assertPublicVerifierLocks(verifierManifest, routedLocks.slice(0, -1)),
+  /must cover exactly/
+);
+assert.throws(
+  () =>
+    assertPublicVerifierLocks(verifierManifest, [
+      ...routedLocks,
+      "maintenance-inputs/cargo/sui-1.27.2-v6.lock",
+    ]),
+  /must cover exactly/
+);
 for (const file of [
   "scripts/prepare-wasm.mjs",
   ".github/workflows/deploy.yml",
@@ -181,9 +210,85 @@ try {
     assertEffectiveCargoLock(file, env.SUI_WASM_FROZEN_LOCK_SHA256),
     /differs/
   );
+
+  const fixture = path.join(root, "fixture");
+  const manifest = path.join(root, "reviewed-inputs.json");
+  await fs.mkdir(fixture);
+  const moveToml = path.join(fixture, "Move.toml");
+  await fs.writeFile(moveToml, '[package]\nname = "Fixture"\n');
+  const inputs = {
+    lane: "mainnet",
+    sui: expected.sui,
+    roots: { basics: fixture },
+  };
+  const reviewed = {
+    ...expected,
+    fixtures: await captureFixtureHashes(inputs.roots),
+  };
+  await fs.writeFile(manifest, json(reviewed));
+  assert.equal(await assertReviewedFixtures(undefined, inputs), false);
+  assert.equal(await assertReviewedFixtures(manifest, inputs), true);
+  await assert.rejects(
+    assertReviewedFixtures(manifest, { ...inputs, lane: "devnet" }),
+    /Wrong reviewed fixture lane/
+  );
+  await assert.rejects(
+    assertReviewedFixtures(manifest, {
+      ...inputs,
+      sui: { ...inputs.sui, commit: "0".repeat(40) },
+    }),
+    /Wrong reviewed fixture Sui pin/
+  );
+  await fs.rename(moveToml, path.join(fixture, "Other.toml"));
+  await assert.rejects(
+    assertReviewedFixtures(manifest, inputs),
+    /Reviewed fixture bytes or IDs differ/
+  );
+  await fs.rename(path.join(fixture, "Other.toml"), moveToml);
+  await fs.appendFile(moveToml, "# unexpected fixture bytes\n");
+  await assert.rejects(
+    assertReviewedFixtures(manifest, inputs),
+    /Reviewed fixture bytes or IDs differ/
+  );
+  const testnet = {
+    ...expected,
+    lane: "testnet",
+    baseCommit: "c".repeat(40),
+    sui: { ...expected.sui, tag: "testnet-v1.71.1" },
+    cli: {
+      ...expected.cli,
+      url: expected.cli.url.replaceAll("mainnet", "testnet"),
+    },
+  };
+  const recipeConfig = {
+    schemaVersion: 2,
+    baseCommits: { mainnet: expected.baseCommit, testnet: testnet.baseCommit },
+    recipes: [
+      { candidate: "1".repeat(40), expected },
+      { candidate: "2".repeat(40), expected: testnet },
+    ],
+  };
+  const configFile = path.join(root, "reviewed-recipes.json");
+  await fs.writeFile(configFile, json(recipeConfig));
+  assert.deepEqual(
+    (await loadReviewedRecipes(root)).recipes,
+    recipeConfig.recipes
+  );
+  recipeConfig.recipes[1].expected.baseCommit = expected.baseCommit;
+  await fs.writeFile(configFile, json(recipeConfig));
+  await assert.rejects(
+    loadReviewedRecipes(root),
+    /outside the reviewed recipe/
+  );
+
+  await fs.symlink(file, path.join(fixture, "linked.toml"));
+  await assert.rejects(
+    assertReviewedFixtures(manifest, inputs),
+    /Not a regular fixture file/
+  );
 } finally {
   await fs.rm(root, { recursive: true, force: true });
 }
 console.log(
-  "[OK] approved candidate fields, frozen locks and runtime identity"
+  "[OK] approved candidate fields, frozen locks, runtime and fixture identity"
 );

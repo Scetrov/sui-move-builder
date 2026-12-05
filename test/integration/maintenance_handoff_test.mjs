@@ -51,10 +51,39 @@ const policy = {
   repositoryId: 123,
   signalWorkflowId: 42,
   signingFingerprint: key,
-  reviewedBaseCommit: baseCommit,
+  reviewedBaseCommits: { mainnet: baseCommit, testnet: "e".repeat(40) },
   packageName: claim.packageName,
 };
 const handoff = assertVerifiedHandoff(candidate, policy);
+const testnetClaim = {
+  ...claim,
+  lane: "testnet",
+  upstreamTag: "testnet-v1.71.1",
+  commit: "a".repeat(40),
+  baseCommit: policy.reviewedBaseCommits.testnet,
+};
+const testnetCandidate = {
+  ...candidate,
+  event: { ...candidate.event, headSha: testnetClaim.commit },
+  tag: {
+    ...candidate.tag,
+    commit: testnetClaim.commit,
+    name: compatibilityTag(testnetClaim),
+  },
+  claim: testnetClaim,
+};
+assert.equal(
+  assertVerifiedHandoff(testnetCandidate, policy).claim,
+  testnetClaim
+);
+assert.throws(
+  () =>
+    assertVerifiedHandoff(
+      { ...testnetCandidate, claim: { ...testnetClaim, baseCommit } },
+      policy
+    ),
+  /outside the reviewed recipe/
+);
 const packed = {
   name: claim.packageName,
   version: claim.packageVersion,

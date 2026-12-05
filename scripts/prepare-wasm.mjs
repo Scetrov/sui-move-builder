@@ -15,7 +15,10 @@ import {
   deletePatchState,
   writePatchState,
 } from "./wasm/context.mjs";
-import { redirectHollowDependency } from "./wasm/hollow-dependency.mjs";
+import {
+  cleanStrippedCargoArraySeparators,
+  redirectHollowDependency,
+} from "./wasm/hollow-dependency.mjs";
 import { readFrozenCargoLock } from "./wasm/frozen-lock.mjs";
 
 const context = createWasmBuildContext();
@@ -861,16 +864,16 @@ async function main() {
       console.log("Patching vendored manifests...");
       await patchAllCargoTomls(vendorDir);
 
-      // The classic Sui workspace predates the VDF dependency. Avoid adding an
-      // unused Git patch there: Cargo 1.88 can alternate its patch.unused order
-      // and reject an otherwise identical committed lock under --locked.
+      // Some Sui revisions omit VDF or threshold BLS from the workspace. An
+      // unnecessary Git patch can reorder Cargo's patch.unused entries and
+      // reject an otherwise identical frozen lock under --locked.
+      const hasFastcryptoTbls = /^fastcrypto-tbls\s*=/m.test(workspaceContent);
       const hasFastcryptoVdf = /^fastcrypto-vdf\s*=/m.test(workspaceContent);
       const patchGit = `
 [patch.'https://github.com/MystenLabs/fastcrypto']
 fastcrypto = { path = "${path.join(fcDir, "fastcrypto")}" }
 fastcrypto-zkp = { path = "${useUpstreamFastcrypto ? path.join(fcDir, "fastcrypto-zkp") : path.join(generatedStubsDir, "fastcrypto-zkp-hollow-stub")}" }
-fastcrypto-tbls = { path = "${path.join(fcDir, "fastcrypto-tbls")}" }
-${hasFastcryptoVdf ? `fastcrypto-vdf = { path = "${path.join(fcDir, "fastcrypto-vdf")}" }\n` : ""}`;
+${hasFastcryptoTbls ? `fastcrypto-tbls = { path = "${path.join(fcDir, "fastcrypto-tbls")}" }\n` : ""}${hasFastcryptoVdf ? `fastcrypto-vdf = { path = "${path.join(fcDir, "fastcrypto-vdf")}" }\n` : ""}`;
       workspaceContent += patchGit;
 
       // ENSURE [workspace.dependencies] exists
@@ -899,7 +902,11 @@ ${hasFastcryptoVdf ? `fastcrypto-vdf = { path = "${path.join(fcDir, "fastcrypto-
         `getrandom = { version = "${buildConfig.versions.getrandom}", features = ["js"] }`,
         `blstrs = { path = "${path.join(generatedStubsDir, "blstrs-hollow-stub")}" }`,
         `fastcrypto-zkp = { path = "${path.join(generatedStubsDir, "fastcrypto-zkp-hollow-stub")}" }`,
-        `fastcrypto-tbls = { path = "${path.join(generatedStubsDir, "fastcrypto-tbls-hollow-stub")}" }`,
+        ...(hasFastcryptoTbls
+          ? [
+              `fastcrypto-tbls = { path = "${path.join(generatedStubsDir, "fastcrypto-tbls-hollow-stub")}" }`,
+            ]
+          : []),
         ...(hasFastcryptoVdf
           ? [
               `fastcrypto-vdf = { path = "${path.join(generatedStubsDir, "fastcrypto-vdf-hollow-stub")}" }`,
@@ -995,53 +1002,6 @@ panic = "abort"
       if (!content.includes("wasm-bindgen")) {
         content += '\n[dependencies.wasm-bindgen]\nversion = "0.2"\n';
         await fs.writeFile(moveUnitTestCargo, content);
-      }
-    }
-
-    // Keep external-crates/move/Cargo.toml parseable after manifest rewrites.
-    const moveWorkspaceToml = path.join(
-      suiWorkDir,
-      "external-crates",
-      "move",
-      "Cargo.toml"
-    );
-    if (await fs.stat(moveWorkspaceToml).catch(() => false)) {
-      let content = await fs.readFile(moveWorkspaceToml, "utf-8");
-      // If we find members = [ but the closing ] is inside a comment or missing before [workspace.dependencies]
-      if (
-        content.includes("members = [") &&
-        content.includes("[workspace.dependencies]")
-      ) {
-        const parts = content.split("[workspace.dependencies]");
-        const membersPart = parts[0];
-        // Check whether the members array has a valid uncommented closing bracket.
-        const closingIndex = membersPart.lastIndexOf("]");
-        const commentIndex = membersPart.lastIndexOf("#");
-        if (
-          closingIndex < commentIndex &&
-          membersPart
-            .trim()
-            .endsWith('# "move-execution/$CUT/crates/move-vm-types"]')
-        ) {
-          console.log(
-            "Adding missing closing bracket in external-crates/move/Cargo.toml..."
-          );
-          content = content.replace(
-            '# "move-execution/$CUT/crates/move-vm-types"]',
-            '# "move-execution/$CUT/crates/move-vm-types"]\n]'
-          );
-          await fs.writeFile(moveWorkspaceToml, content);
-        } else if (!membersPart.trim().endsWith("]")) {
-          // Ensure the members array has a closing bracket.
-          console.log(
-            "Adding closing bracket in external-crates/move/Cargo.toml..."
-          );
-          content = content.replace(
-            "[workspace.dependencies]",
-            "]\n\n[workspace.dependencies]"
-          );
-          await fs.writeFile(moveWorkspaceToml, content);
-        }
       }
     }
 
@@ -1515,10 +1475,9 @@ panic = "abort"
                   console.log(
                     `    Removing ${item} from workspace members in ${fullPath}`
                   );
-                  content = content.replace(memberRegex, "");
-                  content = content.replace(/,\s*,/g, ",");
-                  content = content.replace(/\[\s*,/g, "[");
-                  content = content.replace(/,\s*\]/g, "]");
+                  content = cleanStrippedCargoArraySeparators(
+                    content.replace(memberRegex, "")
+                  );
                   changed = true;
                 }
               }
@@ -1583,10 +1542,7 @@ panic = "abort"
               }
             }
             if (featuresChanged) {
-              content = sections.join("\n[");
-              content = content.replace(/,\s*,/g, ",");
-              content = content.replace(/\[\s*,/g, "[");
-              content = content.replace(/,\s*\]/g, "]");
+              content = cleanStrippedCargoArraySeparators(sections.join("\n["));
               changed = true;
             }
           }

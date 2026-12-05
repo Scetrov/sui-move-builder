@@ -3,10 +3,12 @@ import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import {
+  assertPublicVerifierLocks,
   assertReviewedInputs,
   candidateManifestPath,
   digest,
 } from "./candidate-policy.mjs";
+import { loadBytecodeVerifierManifest } from "../verification/bytecode-verifier-manifest.mjs";
 
 async function fileDigest(file) {
   const hash = createHash("sha256");
@@ -23,6 +25,15 @@ export async function captureCandidateInputs({
   workspaces,
 }) {
   assert.ok(workspaces.current, "Missing current Cargo workspace");
+  if (approved.lane !== "devnet") {
+    const { manifest } = loadBytecodeVerifierManifest(candidateRoot);
+    assertPublicVerifierLocks(
+      manifest,
+      Object.keys(workspaces).map(
+        (name) => `maintenance-inputs/cargo/${name}.lock`
+      )
+    );
+  }
   assert.equal(
     await fileDigest(cliArchive),
     approved.cli.sha256,

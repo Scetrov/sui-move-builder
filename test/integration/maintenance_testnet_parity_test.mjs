@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
+import { assertReviewedFixtures } from "../../scripts/maintenance/fixture-evidence.mjs";
 import {
   assertPreparedWorkspace,
   createWasmBuildContext,
@@ -17,20 +18,34 @@ import {
 } from "./parity_helpers.mjs";
 
 const context = createWasmBuildContext();
-const commit = "e36218779b8cae73cd5cd3bb07d7eef899385fa1";
+const { version: suiVersion, tag, commit } = context.suiVersion;
 const worldRev = "e1fc7a717326bc921351b5a0380367208fa8c964";
 const frameworkRev = "2a0becb2fcc6989e492981104af67f62f2c9511a";
-assert.equal(context.suiVersion.tag, "testnet-v1.85.2");
-assert.equal(
-  (await assertPreparedWorkspace(context)).sui.resolvedCommit,
-  commit
-);
 const fixtures = path.resolve(
   process.env.SUI_MAINTENANCE_FIXTURES_DIR ||
     path.join(context.suiBuildConfig.buildWorkspaceDir, "fixtures")
 );
 const world = path.join(fixtures, "world");
 const framework = path.join(fixtures, "framework");
+const candidate = await assertReviewedFixtures(
+  process.env.SUI_MAINTENANCE_FIXTURE_MANIFEST,
+  {
+    lane: "testnet",
+    sui: context.suiVersion,
+    roots: {
+      "world-contracts": path.join(world, "contracts"),
+      "world-framework": path.join(framework, "crates/sui-framework/packages"),
+    },
+  }
+);
+if (!candidate) {
+  assert.equal(tag, "testnet-v1.85.2");
+  assert.equal(commit, "e36218779b8cae73cd5cd3bb07d7eef899385fa1");
+}
+assert.equal(
+  (await assertPreparedWorkspace(context)).sui.resolvedCommit,
+  commit
+);
 for (const [directory, revision] of [
   [world, worldRev],
   [framework, frameworkRev],
@@ -113,7 +128,13 @@ try {
   await fs.cp(path.join(world, "contracts"), contracts, { recursive: true });
   const version = cliRun(["--version"]);
   assert.equal(version.status, 0, version.stderr);
-  assert.match(version.stdout.trim(), /^sui 1\.85\.2-e36218779b8c[0-9a-f]*$/);
+  const identity = /^sui ([0-9.]+)-([0-9a-f]{12,40})$/.exec(
+    version.stdout.trim()
+  );
+  assert.ok(
+    identity && identity[1] === suiVersion && commit.startsWith(identity[2]),
+    "Wrong selected testnet CLI"
+  );
 
   const nativeRejection = nativeDump("inventory", false);
   assert.equal(
@@ -184,7 +205,7 @@ try {
     const dir = path.join(context.distDir, profile);
     const api = await import(pathToFileURL(path.join(dir, "index.js")).href);
     const wasm = await fs.readFile(path.join(dir, "sui_move_wasm_bg.wasm"));
-    assert.equal(await api.getPinnedSuiVersion({ wasm }), "1.85.2");
+    assert.equal(await api.getPinnedSuiVersion({ wasm }), suiVersion);
     if (profile === "verification") continue;
     const input = {
       wasm,

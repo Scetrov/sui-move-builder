@@ -1,10 +1,34 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadCompatManifest } from "../../scripts/wasm/compat-manifest.mjs";
-import { redirectHollowDependency } from "../../scripts/wasm/hollow-dependency.mjs";
+import {
+  assertPreparedWorkspace,
+  createWasmBuildContext,
+} from "../../scripts/wasm/context.mjs";
+import {
+  cleanStrippedCargoArraySeparators,
+  redirectHollowDependency,
+} from "../../scripts/wasm/hollow-dependency.mjs";
+
+const membersAfterStripping = `[workspace]
+members = [
+  "crates/kept",
+  ,
+  # "historical-versions/$CUT/crates/move-vm-types",
+]
+
+# Shared dependencies
+[workspace.dependencies]
+`;
+assert.equal(
+  cleanStrippedCargoArraySeparators(membersAfterStripping),
+  membersAfterStripping.replace("\n  ,\n", "\n"),
+  "Do not fold a workspace closing bracket into an upstream comment"
+);
 
 const stubPath = "/stubs/tokio-stream-hollow-stub";
 const upstreamDependency = `
@@ -34,7 +58,8 @@ const repoRoot = path.resolve(
   "../.."
 );
 const compatDir = path.join(repoRoot, "scripts/compat");
-const sourceRoot = path.join(repoRoot, ".sui-build/source");
+const context = createWasmBuildContext();
+const sourceRoot = context.suiBuildConfig.sourceDir;
 
 const manifest = await loadCompatManifest(compatDir);
 const stubbed = new Set(Object.keys(manifest.stubTemplates));
@@ -96,11 +121,37 @@ function exportedPublicFunctions(source) {
   );
 }
 
-const upstreamRangeproofs = path.join(
-  sourceRoot,
-  "sui-execution/latest/sui-move-natives/src/crypto/rangeproofs.rs"
-);
-if (await pathExists(upstreamRangeproofs)) {
+const rangeproofsPath =
+  "sui-execution/latest/sui-move-natives/src/crypto/rangeproofs.rs";
+const upstreamRangeproofs = path.join(sourceRoot, rangeproofsPath);
+const upstreamFastcryptoRev = process.env.SUI_WASM_FASTCRYPTO_REV;
+if (upstreamFastcryptoRev) {
+  assert.match(upstreamFastcryptoRev, /^[0-9a-f]{40}$/);
+  const prepared = await assertPreparedWorkspace(context);
+  assert.equal(prepared.sui.resolvedCommit, context.suiVersion.commit);
+  const vendor = path.join(context.generatedVendorDir, "fastcrypto");
+  const actualRevision = execFileSync(
+    "git",
+    ["-C", vendor, "rev-parse", "HEAD"],
+    {
+      encoding: "utf8",
+      timeout: 15_000,
+    }
+  ).trim();
+  assert.equal(
+    actualRevision,
+    upstreamFastcryptoRev,
+    "Wrong vendored Fastcrypto revision"
+  );
+  // The reviewed upstream mode must retain the selected native, not use an old stub.
+  if (await pathExists(upstreamRangeproofs)) {
+    assert.deepEqual(
+      await fs.readFile(path.join(context.suiWorkDir, rangeproofsPath)),
+      await fs.readFile(upstreamRangeproofs),
+      "Upstream Fastcrypto mode changed the selected rangeproofs native"
+    );
+  }
+} else if (await pathExists(upstreamRangeproofs)) {
   const rangeproofsPatch = manifest.filePatches.rangeproofs;
   if (!rangeproofsPatch) {
     throw new Error(

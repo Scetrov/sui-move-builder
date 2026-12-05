@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   assertCandidateOverrides,
+  assertPublicVerifierLocks,
   assertReviewedInputs,
   candidateManifestPath,
   currentLock,
@@ -11,10 +12,7 @@ import {
 } from "./candidate-policy.mjs";
 import { verifyCandidateRuntime } from "./verify-candidate-runtime.mjs";
 import { packCandidate } from "./pack-evidence.mjs";
-import {
-  bytecodeVersionRouteCandidates,
-  loadBytecodeVerifierManifest,
-} from "../verification/bytecode-verifier-manifest.mjs";
+import { loadBytecodeVerifierManifest } from "../verification/bytecode-verifier-manifest.mjs";
 
 // Invoke from trusted policy in a credentialless Linux container. The container
 // supervisor approves the checkout and mounts the checksum-verified CLI and
@@ -134,6 +132,17 @@ assert.equal(
   expected.npmLockSha256,
   "Wrong npm lock SHA-256"
 );
+const { manifest } = loadBytecodeVerifierManifest(repo);
+const publicRoutes =
+  expected.lane === "devnet"
+    ? []
+    : assertPublicVerifierLocks(manifest, Object.keys(expected.cargoLocks));
+if (expected.lane !== "devnet") {
+  // Public candidates must ship the current verifier matching the selected pin.
+  // The manifest and its generated config are reviewed base files, not candidate edits.
+  run("node", ["scripts/verification/validate-bytecode-verifiers.mjs"]);
+  run("node", ["test/integration/run.mjs", "cli-pipeline-table"]);
+}
 run("npm", ["ci", "--ignore-scripts"]);
 run("npm", ["run", "prepare:wasm"], frozenEnv(currentLock));
 run("npm", ["run", "build:wasm:prepared"], frozenEnv(currentLock));
@@ -161,20 +170,16 @@ assert.equal(
 );
 console.log(`Frozen build evidence: ${JSON.stringify(evidence)}`);
 if (extra.length) {
-  run("npm", ["run", `test:maintenance:${expected.lane}`]);
+  run("npm", ["run", `test:maintenance:${expected.lane}`], {
+    SUI_MAINTENANCE_FIXTURE_MANIFEST: trustedManifest,
+  });
   if (expected.lane === "devnet") {
     run("node", ["test/integration/run.mjs", "semantic"]);
   } else {
     run("npm", ["run", "release:check"]);
     run("npm", ["run", "test:audit"]);
     run("npm", ["run", "test:browser"]);
-    const { manifest } = loadBytecodeVerifierManifest(repo);
-    const routes = Object.values(manifest.bytecodeVersions)
-      .flatMap(bytecodeVersionRouteCandidates)
-      .filter(
-        ({ verifier }) => manifest.verifiers[verifier].status === "legacy"
-      );
-    for (const { verifier } of routes) {
+    for (const { verifier } of publicRoutes) {
       for (const fixture of manifest.verifiers[verifier].knownFixtures) {
         run("node", [
           "scripts/verification/prove-bytecode-verifier-fixture.mjs",
@@ -193,7 +198,7 @@ if (extra.length) {
       expected: {
         name,
         version: expected.packageVersion,
-        verifierRoutes: routes.map(({ distPath }) => distPath),
+        verifierRoutes: publicRoutes.map(({ distPath }) => distPath),
       },
     });
     console.log(`Packed build evidence: ${JSON.stringify(pack)}`);

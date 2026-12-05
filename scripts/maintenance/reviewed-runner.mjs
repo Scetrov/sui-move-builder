@@ -4,13 +4,14 @@ import { randomUUID } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import {
+  assertReviewedBase,
   assertReviewedInputs,
   verifyGitCandidate,
 } from "./candidate-policy.mjs";
 import { acquireOfficialCli } from "./discovery.mjs";
 
 const fullCommit = /^[0-9a-f]{40}$/;
-export async function loadReviewedRecipes(stateDirectory, baseCommit) {
+export async function loadReviewedRecipes(stateDirectory) {
   const recipePath = path.join(stateDirectory, "reviewed-recipes.json");
   let text;
   try {
@@ -24,12 +25,16 @@ export async function loadReviewedRecipes(stateDirectory, baseCommit) {
     "Reviewed recipe file is too large"
   );
   const config = JSON.parse(text);
-  assert.equal(config.schemaVersion, 1);
+  assert.equal(config.schemaVersion, 2);
   assert.ok(Array.isArray(config.recipes) && config.recipes.length <= 24);
   for (const recipe of config.recipes) {
     assert.match(recipe.candidate, fullCommit);
     assertReviewedInputs(recipe.expected);
-    assert.equal(recipe.expected.baseCommit, baseCommit);
+    assertReviewedBase(
+      recipe.expected.baseCommit,
+      recipe.expected.lane,
+      config.baseCommits
+    );
   }
   return { recipes: config.recipes, text };
 }

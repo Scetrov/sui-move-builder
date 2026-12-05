@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
+import { assertReviewedFixtures } from "../../scripts/maintenance/fixture-evidence.mjs";
 import {
   assertPreparedWorkspace,
   createWasmBuildContext,
@@ -18,6 +19,7 @@ const { commit, version, tag } = context.suiVersion;
 const lane = process.argv[2];
 const fixture = {
   mainnet: {
+    id: "basics",
     tag: "mainnet-v1.71.1",
     commit: "2f5992f189cd24445cd010ccf0aa7ff418ff93b1",
     source: path.join(sourceDir, "examples/move/basics"),
@@ -25,6 +27,7 @@ const fixture = {
     dependencies: ["move-stdlib", "sui-framework"],
   },
   devnet: {
+    id: "devnet-probe",
     tag: "devnet-v1.71.0",
     commit: "a3cc4467c9de48410a01fc2b6f3c1bff48780e5f",
     source: path.join(
@@ -36,8 +39,27 @@ const fixture = {
   },
 }[lane];
 assert.ok(fixture, "Select the mainnet or devnet local fixture");
-assert.equal(tag, fixture.tag, `Select the reviewed ${lane} fixture pin`);
-assert.equal(commit, fixture.commit);
+const framework = "crates/sui-framework/packages";
+const candidate = await assertReviewedFixtures(
+  process.env.SUI_MAINTENANCE_FIXTURE_MANIFEST,
+  {
+    lane,
+    sui: context.suiVersion,
+    roots: {
+      [fixture.id]: fixture.source,
+      ...Object.fromEntries(
+        fixture.dependencies.map((name) => [
+          name,
+          path.join(sourceDir, framework, name),
+        ])
+      ),
+    },
+  }
+);
+if (!candidate) {
+  assert.equal(tag, fixture.tag, `Select the reviewed ${lane} fixture pin`);
+  assert.equal(commit, fixture.commit);
+}
 const prepared = await assertPreparedWorkspace(context);
 assert.equal(prepared.sui.resolvedCommit, commit);
 const checkout = spawnSync("git", ["-C", sourceDir, "rev-parse", "HEAD"], {
@@ -61,7 +83,6 @@ const cli = resolveSuiCli(process.env.SUI_CLI || "sui");
 const workspace = await fs.mkdtemp(path.join(tmpdir(), `sui-${lane}-parity-`));
 const home = path.join(workspace, "home");
 const root = path.join(workspace, fixture.root);
-const framework = "crates/sui-framework/packages";
 const depDirs = fixture.dependencies.map((name) =>
   path.join(workspace, framework, name)
 );

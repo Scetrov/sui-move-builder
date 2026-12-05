@@ -170,7 +170,7 @@ try {
   const policy = {
     repositoryId: 123,
     signalWorkflowId: 42,
-    reviewedBaseCommit: baseCommit,
+    reviewedBaseCommits: { mainnet: baseCommit },
     signingFingerprint: fingerprint,
     packageName: oldPackage.name,
   };

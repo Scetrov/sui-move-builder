@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { bytecodeVersionRouteCandidates } from "../verification/bytecode-verifier-manifest.mjs";
 
 export const candidateManifestPath = "maintenance-inputs/manifest.json";
 export const currentLock = "maintenance-inputs/cargo/current.lock";
@@ -69,6 +70,37 @@ export function assertReviewedInputs(expected) {
     assert.match(file, cargoLockPath);
     assert.match(hash, sha256);
   }
+}
+
+export function assertReviewedBase(baseCommit, lane, baseCommits) {
+  assert.ok(
+    baseCommits && Object.hasOwn(baseCommits, lane),
+    `No reviewed base for ${lane}`
+  );
+  assert.match(baseCommits[lane], fullCommit);
+  assert.equal(
+    baseCommit,
+    baseCommits[lane],
+    "Candidate is outside the reviewed recipe"
+  );
+}
+
+export function assertPublicVerifierLocks(manifest, lockPaths) {
+  const routes = Object.values(manifest.bytecodeVersions)
+    .flatMap(bytecodeVersionRouteCandidates)
+    .filter(({ verifier }) => manifest.verifiers[verifier].status === "legacy");
+  const required = new Set([
+    currentLock,
+    ...routes.map(
+      ({ verifier }) => `maintenance-inputs/cargo/${verifier}.lock`
+    ),
+  ]);
+  assert.deepEqual(
+    new Set(lockPaths),
+    required,
+    "Public candidate Cargo locks must cover exactly the current workspace and bundled legacy verifiers"
+  );
+  return routes;
 }
 
 // The expected values come from the reviewed recipe and verified upstream release,
