@@ -119,6 +119,7 @@ pub(super) fn manifest_plan_dependencies_from_manifest(
     let mut dependencies = Vec::new();
     for dep in &manifest.combined_dependencies {
         dependencies.push(ManifestPackagePlanDependency {
+            use_environment: dep.use_environment.clone(),
             name: dep.name.clone(),
             source: manifest_plan_dependency_source_from_combined(
                 &manifest.name,

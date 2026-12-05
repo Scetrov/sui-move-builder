@@ -63,7 +63,21 @@ const caseFiles = new Map([
   ["unit-test-output-parity", "test_output_parity_test.mjs"],
   ["unit-test-modes", "test_modes_test.mjs"],
   ["unit-test-ownership", "test_ownership_test.mjs"],
-  ["maintenance-mainnet-parity", "maintenance_mainnet_parity_test.mjs"],
+  [
+    "maintenance-mainnet-parity",
+    ["maintenance_local_parity_test.mjs", "mainnet"],
+  ],
+  [
+    "maintenance-devnet-parity",
+    ["maintenance_local_parity_test.mjs", "devnet"],
+  ],
+  ["maintenance-testnet-parity", "maintenance_testnet_parity_test.mjs"],
+  ["maintenance-candidate-policy", "maintenance_candidate_policy_test.mjs"],
+  ["maintenance-discovery", "maintenance_discovery_test.mjs"],
+  ["maintenance-canary", "maintenance_canary_test.mjs"],
+  ["maintenance-observability", "maintenance_observability_test.mjs"],
+  ["maintenance-handoff", "maintenance_handoff_test.mjs"],
+  ["maintenance-git-handoff", "maintenance_git_handoff_test.mjs"],
 ]);
 
 function runNode(args) {
@@ -81,11 +95,12 @@ function runNode(args) {
 }
 
 function runCase(name, extraArgs = []) {
-  const file = caseFiles.get(name);
-  if (!file) {
+  const entry = caseFiles.get(name);
+  if (!entry) {
     throw new Error(`Unknown integration case: ${name}`);
   }
-  runNode([`test/integration/${file}`, ...extraArgs]);
+  const [file, ...fixtureArgs] = Array.isArray(entry) ? entry : [entry];
+  runNode([`test/integration/${file}`, ...fixtureArgs, ...extraArgs]);
 }
 
 function runSemantic() {

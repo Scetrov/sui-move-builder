@@ -50,11 +50,18 @@ pub(super) fn validate_graph_impl(input: &LockfileV4ValidateInput) -> LockfileV4
             package.files.clone()
         };
 
-        let (manifest, _move_toml) =
-            match manifest_from_files(&package.id, &files, &input.environment) {
-                Ok(result) => result,
-                Err(error) => return LockfileV4ValidationResult::Error(error),
-            };
+        let use_environment = package
+            .use_environment
+            .as_deref()
+            .unwrap_or(&input.environment);
+        if package.id == root_id && use_environment != input.environment {
+            return LockfileV4ValidationResult::OutOfDate(package.id.clone());
+        }
+        let (manifest, _move_toml) = match manifest_from_files(&package.id, &files, use_environment)
+        {
+            Ok(result) => result,
+            Err(error) => return LockfileV4ValidationResult::Error(error),
+        };
         if let Err(error) = validate_manifest_dependency_names(&manifest) {
             return LockfileV4ValidationResult::Error(error);
         }
@@ -115,6 +122,17 @@ pub(super) fn validate_graph_impl(input: &LockfileV4ValidateInput) -> LockfileV4
                     input.environment, package.id, target_id
                 ));
             }
+            if let Some(dependency) = combined_dependency_by_name(&manifest, alias) {
+                let target_environment = input
+                    .packages
+                    .iter()
+                    .find(|candidate| &candidate.id == target_id)
+                    .and_then(|candidate| candidate.use_environment.as_deref())
+                    .unwrap_or(&input.environment);
+                if dependency.use_environment != target_environment {
+                    return LockfileV4ValidationResult::OutOfDate(target_id.clone());
+                }
+            }
             if active_aliases.contains(alias) {
                 edges.push(LockfileV4ValidatedEdge {
                     from: package.id.clone(),
@@ -132,6 +150,7 @@ pub(super) fn validate_graph_impl(input: &LockfileV4ValidateInput) -> LockfileV4
             .collect::<BTreeMap<_, _>>();
 
         validated_packages.push(LockfileV4ValidatedPackage {
+            use_environment: use_environment.to_owned(),
             id: package.id.clone(),
             source: package.source.clone(),
             manifest,

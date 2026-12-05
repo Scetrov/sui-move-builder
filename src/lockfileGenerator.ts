@@ -83,6 +83,7 @@ export function generateMoveLockV4FromJson(
       manifestDeps?: string[];
       depAliasToPackageName?: Record<string, string>;
       rootDependencyAliases?: string[];
+      useEnvironment?: string;
     }>;
 
     const input = {
@@ -99,6 +100,7 @@ export function generateMoveLockV4FromJson(
         files: dep.files || {},
         depAliasToPackageName: dep.depAliasToPackageName || {},
         rootDependencyAliases: dep.rootDependencyAliases || [],
+        useEnvironment: dep.useEnvironment,
       })),
     };
 

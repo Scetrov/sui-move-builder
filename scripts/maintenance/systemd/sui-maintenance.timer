@@ -1,0 +1,11 @@
+[Unit]
+Description=Discover official Sui releases hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5min
+Unit=sui-maintenance.service
+
+[Install]
+WantedBy=timers.target

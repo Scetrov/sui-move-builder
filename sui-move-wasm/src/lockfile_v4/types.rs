@@ -22,6 +22,8 @@ pub(crate) enum LockfileV4Source {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LockfileV4PlanPackage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) use_environment: Option<String>,
     pub(crate) id: String,
     pub(crate) source: LockfileV4Source,
     #[serde(default)]
@@ -43,6 +45,8 @@ pub(crate) struct LockfileV4ValidateInput {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LockfileV4ValidatePackage {
+    #[serde(default)]
+    pub(crate) use_environment: Option<String>,
     pub(crate) id: String,
     pub(crate) source: LockfileV4Source,
     #[serde(default)]
@@ -66,6 +70,8 @@ pub(crate) struct LockfileV4GenerateInput {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LockfileV4GeneratePackage {
+    #[serde(default)]
+    pub(crate) use_environment: Option<String>,
     pub(crate) id: String,
     pub(crate) source: LockfileV4Source,
     #[serde(default)]
@@ -77,6 +83,7 @@ pub(crate) struct LockfileV4GeneratePackage {
 }
 
 pub(super) struct LockfileV4GenerateResolvedPackage {
+    pub(super) use_environment: String,
     pub(super) id: String,
     pub(super) source: LockfileV4Source,
     pub(super) manifest_name: String,
@@ -97,6 +104,7 @@ pub(crate) struct LockfileV4ValidatedGraph {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LockfileV4ValidatedPackage {
+    pub(crate) use_environment: String,
     pub(crate) id: String,
     pub(crate) source: LockfileV4Source,
     pub(crate) manifest: LockfileV4PackageManifest,
@@ -166,6 +174,7 @@ pub(crate) struct LockfileV4PackageGroups {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LockfileV4PackageGroup {
+    pub(crate) use_environment: String,
     pub(crate) name: String,
     pub(crate) display_name: String,
     pub(crate) files: BTreeMap<String, String>,
@@ -175,6 +184,8 @@ pub(crate) struct LockfileV4PackageGroup {
     pub(crate) address_mapping: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) published_id_for_output: Option<String>,
+    #[serde(skip_serializing_if = "manifest_plan_is_false")]
+    pub(crate) unpublished: bool,
     pub(crate) source: LockfileV4Source,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) manifest_deps: Vec<String>,

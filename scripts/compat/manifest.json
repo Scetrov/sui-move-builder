@@ -141,6 +141,7 @@
     "fastcryptoRistretto255Mod": "fastcrypto_ristretto255_mod.rs",
     "nitroAttestation": "nitro_attestation.rs",
     "rangeproofs": "rangeproofs.rs",
+    "protocolConfigReachabilityWasm": "protocol_config_reachability_wasm.rs",
     "moveUnitTestRunner": "move_unit_test_runner_patch.rs"
   }
 }

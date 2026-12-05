@@ -38,7 +38,7 @@ The package returns bytecode payloads and generated `Move.lock` content for publ
 import {
   prepareMovePackagePublish,
   updateMovePackagePublication,
-} from "@zktx.io/sui-move-builder";
+} from "@scetrov/sui-move-builder";
 import { Transaction } from "@mysten/sui/transactions";
 
 const prepared = await prepareMovePackagePublish({ files, network: "testnet" });
@@ -103,7 +103,7 @@ import {
   initMovePackageBuilder,
   resolveMovePackageDependencies,
   dumpMovePackage,
-} from "@zktx.io/sui-move-builder";
+} from "@scetrov/sui-move-builder";
 
 await initMovePackageBuilder();
 

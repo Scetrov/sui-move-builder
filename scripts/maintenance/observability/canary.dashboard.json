@@ -1,0 +1,156 @@
+{
+  "uid": "sui-network-maintenance",
+  "title": "Sui network maintenance",
+  "description": "Official release discovery, last validation, and npm promotion by lane. A fresh unchanged head is not a blocked or stale lane.",
+  "tags": ["sui", "release"],
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": { "from": "now-12h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Prometheus"
+      }
+    ]
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "Hosted rebuild evidence",
+      "url": "https://github.com/Scetrov/sui-move-builder/actions",
+      "targetBlank": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Lane status",
+      "description": "Last attempted and validated releases are independent of publication. Inspect the canary service journal for local evidence; the dashboard link opens protected hosted workflow runs.",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "$datasource" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sui_canary_lane_info",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "expr": "time() - sui_canary_last_discovery_timestamp_seconds",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "expr": "sui_canary_last_attempt_timestamp_seconds * 1000",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": { "byField": "lane", "mode": "outerTabular" }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "lane": true,
+              "observed": true,
+              "discovery": true,
+              "attempted": true,
+              "stage": true,
+              "outcome": true,
+              "validated": true,
+              "published": true,
+              "publication": true,
+              "Value #B": true,
+              "Value #C": true
+            },
+            "indexByName": {
+              "lane": 0,
+              "observed": 1,
+              "discovery": 2,
+              "Value #B": 3,
+              "attempted": 4,
+              "Value #C": 5,
+              "stage": 6,
+              "outcome": 7,
+              "validated": 8,
+              "published": 9,
+              "publication": 10
+            },
+            "renameByName": {
+              "lane": "Lane",
+              "observed": "Upstream head",
+              "discovery": "Discovery",
+              "Value #B": "Discovery age",
+              "attempted": "Last attempt",
+              "Value #C": "Attempt time",
+              "stage": "Stage",
+              "outcome": "Outcome",
+              "validated": "Last validated",
+              "published": "Published npm version",
+              "publication": "Publication"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "noValue": "No evidence" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Discovery age" },
+            "properties": [
+              { "id": "unit", "value": "s" },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "green", "value": null },
+                    { "color": "red", "value": 21600 }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Attempt time" },
+            "properties": [{ "id": "unit", "value": "dateTimeAsIso" }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Upstream head" },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Official Sui release",
+                    "url": "https://github.com/MystenLabs/sui/releases/tag/${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [{ "displayName": "Lane", "desc": false }]
+      }
+    }
+  ]
+}

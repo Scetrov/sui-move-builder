@@ -226,7 +226,9 @@ const mainnetStart = preservedResult.moveLock.indexOf("[pinned.mainnet.");
 if (devnetStart < 0 || mainnetStart < 0 || devnetStart >= mainnetStart) {
   throw new Error("Expected preserved and generated environments in CLI order");
 }
-if (!preservedResult.moveLock.slice(0, mainnetStart).endsWith("deps = {}\n\n")) {
+if (
+  !preservedResult.moveLock.slice(0, mainnetStart).endsWith("deps = {}\n\n")
+) {
   throw new Error("Expected one blank line between pinned environments");
 }
 if (preservedResult.moveLock.includes("[pinned.mainnet.OldRoot]")) {

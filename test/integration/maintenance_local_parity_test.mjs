@@ -12,11 +12,32 @@ import {
 } from "../../scripts/wasm/context.mjs";
 import { readMovePackageFiles, resolveSuiCli } from "./parity_helpers.mjs";
 
-const context = createWasmBuildContext();
+const context = createWasmBuildContext([]);
 const { sourceDir } = context.suiBuildConfig;
 const { commit, version, tag } = context.suiVersion;
-assert.equal(tag, "mainnet-v1.71.1", "Select the reviewed mainnet fixture pin");
-assert.equal(commit, "2f5992f189cd24445cd010ccf0aa7ff418ff93b1");
+const lane = process.argv[2];
+const fixture = {
+  mainnet: {
+    tag: "mainnet-v1.71.1",
+    commit: "2f5992f189cd24445cd010ccf0aa7ff418ff93b1",
+    source: path.join(sourceDir, "examples/move/basics"),
+    root: "examples/move/basics",
+    dependencies: ["move-stdlib", "sui-framework"],
+  },
+  devnet: {
+    tag: "devnet-v1.71.0",
+    commit: "a3cc4467c9de48410a01fc2b6f3c1bff48780e5f",
+    source: path.join(
+      context.repoRoot,
+      "test/integration/fixtures/maintenance/devnet"
+    ),
+    root: "devnet_probe",
+    dependencies: ["move-stdlib"],
+  },
+}[lane];
+assert.ok(fixture, "Select the mainnet or devnet local fixture");
+assert.equal(tag, fixture.tag, `Select the reviewed ${lane} fixture pin`);
+assert.equal(commit, fixture.commit);
 const prepared = await assertPreparedWorkspace(context);
 assert.equal(prepared.sui.resolvedCommit, commit);
 const checkout = spawnSync("git", ["-C", sourceDir, "rev-parse", "HEAD"], {
@@ -37,11 +58,11 @@ assert.equal(
 );
 
 const cli = resolveSuiCli(process.env.SUI_CLI || "sui");
-const workspace = await fs.mkdtemp(path.join(tmpdir(), "sui-mainnet-parity-"));
+const workspace = await fs.mkdtemp(path.join(tmpdir(), `sui-${lane}-parity-`));
 const home = path.join(workspace, "home");
-const root = path.join(workspace, "examples/move/basics");
+const root = path.join(workspace, fixture.root);
 const framework = "crates/sui-framework/packages";
-const depDirs = ["move-stdlib", "sui-framework"].map((name) =>
+const depDirs = fixture.dependencies.map((name) =>
   path.join(workspace, framework, name)
 );
 
@@ -75,7 +96,7 @@ try {
   assert.match(cliCommit, /^[0-9a-f]{12,40}$/);
   assert.ok(commit.startsWith(cliCommit), `Wrong selected CLI: ${cliVersion}`);
 
-  await fs.cp(path.join(sourceDir, "examples/move/basics"), root, {
+  await fs.cp(fixture.source, root, {
     recursive: true,
   });
   for (const dir of depDirs) {
@@ -91,7 +112,7 @@ try {
     "-p",
     root,
     "--build-env",
-    "mainnet",
+    lane,
     "--dump-bytecode-as-base64",
     "--no-tree-shaking",
     "--no-lint",
@@ -108,7 +129,7 @@ try {
     "-p",
     root,
     "-e",
-    "mainnet",
+    lane,
     "--no-lint",
     "--silence-warnings",
   ]);
@@ -122,13 +143,13 @@ try {
 
   const input = {
     files,
-    network: "mainnet",
+    network: lane,
     silenceWarnings: true,
     ansiColor: false,
     fetcher: {
       fetch() {
         throw new Error(
-          "Mainnet Basics must use only pinned local dependencies"
+          `${lane} fixture must use only pinned local dependencies`
         );
       },
       fetchLocal(relativePath) {
@@ -148,7 +169,7 @@ try {
     assert.equal(await api.getPinnedSuiVersion({ wasm }), version);
     const result = await api.dumpMovePackage({ ...input, wasm });
     assert.ok(!result.error, result.error);
-    assert.equal(result.environment, "mainnet");
+    assert.equal(result.environment, lane);
     assert.deepEqual(
       result.modules,
       expected.modules,
@@ -161,6 +182,22 @@ try {
     );
     assert.deepEqual(result.digest, expected.digest, `${profile}: digest`);
     assert.equal(result.moveLock, expectedLock, `${profile}: Move.lock`);
+    const locked = await api.dumpMovePackage({
+      ...input,
+      files: { ...files, "Move.lock": expectedLock },
+      wasm,
+    });
+    assert.ok(!locked.error, locked.error);
+    assert.deepEqual(
+      locked.modules,
+      expected.modules,
+      `${profile}: locked module bytes`
+    );
+    assert.equal(
+      locked.moveLock,
+      expectedLock,
+      `${profile}: preserved Move.lock`
+    );
     if (profile === "full") {
       const result = await api.testMovePackage({ ...input, wasm });
       assert.ok(!result.error, result.error);
@@ -169,7 +206,7 @@ try {
     }
   }
   console.log(
-    "[OK] mainnet Basics dump, lockfile and full root tests match CLI"
+    `[OK] ${lane} fixture dump, lockfile and full root tests match CLI`
   );
 } finally {
   await fs.rm(workspace, { recursive: true, force: true });

@@ -284,6 +284,7 @@ pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperE
     let root_manifest = manifest_from_files(&input.root.id, &input.root.files, &input.environment)?;
     let root_id = package_graph_id_name(&root_manifest.0);
     packages.push(LockfileV4GenerateResolvedPackage {
+        use_environment: input.environment.clone(),
         id: root_id,
         source: input.root.source,
         manifest_name: root_manifest.0.name.clone(),
@@ -299,8 +300,12 @@ pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperE
                 package.id
             )));
         }
-        let manifest = manifest_from_files(&package.id, &package.files, &input.environment)?;
+        let use_environment = package
+            .use_environment
+            .unwrap_or_else(|| input.environment.clone());
+        let manifest = manifest_from_files(&package.id, &package.files, &use_environment)?;
         packages.push(LockfileV4GenerateResolvedPackage {
+            use_environment,
             id: package.id,
             source: package.source,
             manifest_name: manifest.0.name.clone(),
@@ -347,9 +352,11 @@ pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperE
         let is_root = matches!(package.source, LockfileV4Source::Root);
         active.push(format!("[pinned.{}.{}]", input.environment, package.id));
         active.push(format_source(&package.source, is_root, &package.id)?);
+        // Matches move-package-alt::graph::to_lockfile: the pin belongs to the
+        // root environment's section but records the resolved node environment.
         active.push(format!(
             "use_environment = {}",
-            toml_string(&input.environment)
+            toml_string(&package.use_environment)
         ));
         let digest = manifest_digest::compute_manifest_digest_from_combined(
             package.combined_dependencies.clone(),

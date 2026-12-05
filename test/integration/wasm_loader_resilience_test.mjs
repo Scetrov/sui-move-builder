@@ -354,7 +354,13 @@ async function stopBrowser(browser) {
     browser.child.kill("SIGKILL");
     await waitForExit(2000);
   }
-  await fs.rm(browser.userDataDir, { recursive: true, force: true });
+  // Chromium helpers can finish writing the profile after the parent exits.
+  await fs.rm(browser.userDataDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 100,
+  });
 }
 
 async function runBrowserScenario(name, options) {

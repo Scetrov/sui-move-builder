@@ -1,0 +1,37 @@
+# Linux/amd64 investigation image for the fixed testnet-v1.85.2 fixture.
+# This provides the toolchain and CLI; it does not claim WASM compatibility.
+FROM docker.io/library/rust@sha256:c49256cbe5ea0188bc658a689500d70c41eb51f009a7a7be209caf60a944f3ec AS rust
+RUN rustup target add --toolchain 1.98.1 wasm32-unknown-unknown
+
+FROM docker.io/library/node@sha256:6f3406bb40734a2cbe3c78c3a5d9a467113b41b7a4c653a8d0534a276c67afdf
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential ca-certificates chromium clang cmake curl git libclang-dev \
+    libssl-dev pkg-config protobuf-compiler && rm -rf /var/lib/apt/lists/*
+
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
+ENV RUSTUP_HOME=/usr/local/rustup \
+    RUSTUP_TOOLCHAIN=1.98.1 \
+    PATH=/usr/local/cargo/bin:$PATH \
+    SUI_CLI=/usr/local/bin/sui \
+    BROWSER_BIN=/usr/bin/chromium
+
+# Official release asset digests for Sui and Binaryen.
+RUN set -eu; \
+    tmp=$(mktemp -d); \
+    curl -fsSL --retry 3 -o "$tmp/sui.tgz" \
+      https://github.com/MystenLabs/sui/releases/download/testnet-v1.85.2/sui-testnet-v1.85.2-ubuntu-x86_64.tgz; \
+    printf '%s  %s\n' 674cd6c45b025242be13d70dc97e13924f1ac161ea1e5be048d28f02994c046f "$tmp/sui.tgz" | sha256sum -c -; \
+    tar -xzf "$tmp/sui.tgz" -C "$tmp" ./sui; \
+    install -m 0755 "$tmp/sui" /usr/local/bin/sui; \
+    sui --version | grep -Eq '^sui 1\.85\.2-e36218779b8c[0-9a-f]*$'; \
+    curl -fsSL --retry 3 -o "$tmp/binaryen.tgz" \
+      https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-x86_64-linux.tar.gz; \
+    printf '%s  %s\n' 50b9fa62b9abea752da92ec57e0c555fee578760cd237c40107957715d2976ba "$tmp/binaryen.tgz" | sha256sum -c -; \
+    tar -xzf "$tmp/binaryen.tgz" -C "$tmp" binaryen-version_129/bin/wasm-opt; \
+    install -m 0755 "$tmp/binaryen-version_129/bin/wasm-opt" /usr/local/bin/wasm-opt; \
+    rm -rf "$tmp"
+
+USER node
+WORKDIR /workspace
+CMD ["bash"]

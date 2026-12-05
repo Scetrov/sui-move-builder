@@ -17,7 +17,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     BROWSER_BIN=/usr/bin/chromium
 
 # Sui digest from the official mainnet-v1.71.1 release asset metadata.
-# Binaryen version and digest match the deploy workflow.
+# Binaryen digest from the version_129 release asset.
 RUN set -eu; \
     tmp=$(mktemp -d); \
     curl -fsSL --retry 3 -o "$tmp/sui.tgz" \

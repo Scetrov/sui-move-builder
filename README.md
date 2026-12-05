@@ -1,4 +1,4 @@
-# @zktx.io/sui-move-builder
+# @scetrov/sui-move-builder
 
 > **Upstream source:** [MystenLabs/sui](https://github.com/MystenLabs/sui) (see `sui-version.json`)
 
@@ -8,17 +8,19 @@ This package compiles source snapshots and prepares bytecode payload data. It do
 
 ## Install
 
+The fork package is not yet published. Build it using [the development guide](DEVELOPMENT.md), run `npm pack --ignore-scripts`, then install the printed tarball path in the consumer project:
+
 ```bash
-npm install @zktx.io/sui-move-builder
+npm install /path/to/scetrov-sui-move-builder-0.5.1.tgz
 ```
 
 ## Entries
 
 | Entry        | Import path                              | Use                                                                   |
 | ------------ | ---------------------------------------- | --------------------------------------------------------------------- |
-| Lite         | `@zktx.io/sui-move-builder`              | Build, publish preparation, upgrade preparation                       |
-| Full         | `@zktx.io/sui-move-builder/full`         | Lite APIs plus `testMovePackage`                                      |
-| Verification | `@zktx.io/sui-move-builder/verification` | Rebuild source and compare it with caller-provided reference bytecode |
+| Lite         | `@scetrov/sui-move-builder`              | Build, publish preparation, upgrade preparation                       |
+| Full         | `@scetrov/sui-move-builder/full`         | Lite APIs plus `testMovePackage`                                      |
+| Verification | `@scetrov/sui-move-builder/verification` | Rebuild source and compare it with caller-provided reference bytecode |
 
 The verification entry bundles the current verifier and decoded-bytecode-version 6 verifier artifacts. It selects the verifier from the decoded bytecode version in `reference.modules`.
 
@@ -28,7 +30,7 @@ The verification entry bundles the current verifier and decoded-bytecode-version
 import {
   initMovePackageBuilder,
   dumpMovePackage,
-} from "@zktx.io/sui-move-builder";
+} from "@scetrov/sui-move-builder";
 
 await initMovePackageBuilder();
 
@@ -69,7 +71,7 @@ import {
   initMovePackageBuilder,
   prepareMovePackagePublish,
   prepareMovePackageUpgrade,
-} from "@zktx.io/sui-move-builder";
+} from "@scetrov/sui-move-builder";
 
 await initMovePackageBuilder();
 
@@ -94,7 +96,7 @@ After a successful external publish or upgrade transaction, use `updateMovePacka
 import {
   prepareMovePackagePublish,
   updateMovePackagePublication,
-} from "@zktx.io/sui-move-builder";
+} from "@scetrov/sui-move-builder";
 
 const prepared = await prepareMovePackagePublish({ files, network: "testnet" });
 if ("error" in prepared) throw new Error(prepared.error);
@@ -124,7 +126,7 @@ Upgrade publication updates require existing publication data for the selected e
 import {
   initMovePackageBuilder,
   testMovePackage,
-} from "@zktx.io/sui-move-builder/full";
+} from "@scetrov/sui-move-builder/full";
 
 await initMovePackageBuilder();
 
@@ -142,7 +144,7 @@ const result = await testMovePackage({
 import {
   initMovePackageVerifier,
   verifyMovePackageProvenance,
-} from "@zktx.io/sui-move-builder/verification";
+} from "@scetrov/sui-move-builder/verification";
 
 await initMovePackageVerifier();
 
@@ -170,7 +172,7 @@ import {
   fetchMovePackageFromGitHub,
   dumpMovePackage,
   initMovePackageBuilder,
-} from "@zktx.io/sui-move-builder";
+} from "@scetrov/sui-move-builder";
 
 await initMovePackageBuilder();
 
@@ -196,7 +198,7 @@ await initMovePackageBuilder({
 });
 ```
 
-The verification entry can also lazy-load decoded-bytecode-version 6 verifier modules. Browser deployments that use `@zktx.io/sui-move-builder/verification` must publish the routed verifier JS and WASM files with the app assets:
+The verification entry can also lazy-load decoded-bytecode-version 6 verifier modules. Browser deployments that use `@scetrov/sui-move-builder/verification` must publish the routed verifier JS and WASM files with the app assets:
 
 - `v6/classic/sui_move_wasm.js`
 - `v6/classic/sui_move_wasm_bg.wasm`
