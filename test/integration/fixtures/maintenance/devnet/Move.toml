@@ -1,0 +1,13 @@
+[package]
+name = "devnet_probe"
+edition = "2024"
+implicit-dependencies = false
+
+[environments]
+devnet = "2"
+
+[dependencies]
+std = { local = "../crates/sui-framework/packages/move-stdlib" }
+
+[dep-replacements.devnet]
+std = { use-environment = "testnet" }

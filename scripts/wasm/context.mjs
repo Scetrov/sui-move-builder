@@ -89,6 +89,9 @@ export async function writePatchState(context, details = {}) {
       crateDir: path.join(context.suiWorkDir, "crates", "sui-move-wasm"),
     },
     appliedPatchGroups: details.appliedPatchGroups ?? [],
+    ...(details.frozenLockSha256
+      ? { frozenLockSha256: details.frozenLockSha256 }
+      : {}),
   };
 
   await fs.mkdir(path.dirname(context.patchStatePath), { recursive: true });

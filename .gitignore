@@ -22,3 +22,14 @@ Cargo.lock
 scripts/stubs/
 vendor/
 local-bin
+
+# Generated OpenSpec agent skills and workflows
+/.agent/skills/openspec-*/
+/.agent/workflows/opsx-*.md
+/.claude/commands/opsx/
+/.claude/skills/openspec-*/
+/.codex/skills/openspec-*/
+/.github/prompts/opsx-*.prompt.md
+/.github/skills/openspec-*/
+/.pi/prompts/opsx-*.md
+/.pi/skills/openspec-*/

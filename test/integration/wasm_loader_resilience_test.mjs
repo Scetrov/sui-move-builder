@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { clearTimeout, setTimeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -166,79 +167,96 @@ async function runCurrentWasmRetryChecks() {
   const wasm = await fs.readFile(currentWasmPath);
 
   let transientHits = 0;
-  await withServer(async (req, res) => {
-    if (req.url === "/current.wasm") {
-      transientHits += 1;
-      if (transientHits === 1) {
-        responseText(res, 503, "warming");
+  await withServer(
+    async (req, res) => {
+      if (req.url === "/current.wasm") {
+        transientHits += 1;
+        if (transientHits === 1) {
+          responseText(res, 503, "warming");
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/wasm" });
+        res.end(wasm);
         return;
       }
-      res.writeHead(200, { "Content-Type": "application/wasm" });
-      res.end(wasm);
-      return;
+      responseText(res, 404, "missing");
+    },
+    async (baseUrl) => {
+      const result = await runNodeScript(childInitScript(), [
+        `${baseUrl}/current.wasm`,
+      ]);
+      if (result.status !== 0) {
+        throw new Error(
+          `current WASM transient retry failed:\n${result.stderr}`
+        );
+      }
+      if (transientHits !== 2) {
+        throw new Error(
+          `expected 2 current WASM requests, got ${transientHits}`
+        );
+      }
     }
-    responseText(res, 404, "missing");
-  }, async (baseUrl) => {
-    const result = await runNodeScript(childInitScript(), [
-      `${baseUrl}/current.wasm`,
-    ]);
-    if (result.status !== 0) {
-      throw new Error(`current WASM transient retry failed:\n${result.stderr}`);
-    }
-    if (transientHits !== 2) {
-      throw new Error(`expected 2 current WASM requests, got ${transientHits}`);
-    }
-  });
+  );
 
   let missingHits = 0;
-  await withServer(async (req, res) => {
-    if (req.url === "/missing.wasm") {
-      missingHits += 1;
+  await withServer(
+    async (req, res) => {
+      if (req.url === "/missing.wasm") {
+        missingHits += 1;
+        responseText(res, 404, "missing");
+        return;
+      }
       responseText(res, 404, "missing");
-      return;
+    },
+    async (baseUrl) => {
+      const result = await runNodeScript(childInitScript(), [
+        `${baseUrl}/missing.wasm`,
+      ]);
+      if (result.status === 0) {
+        throw new Error("current WASM 404 unexpectedly succeeded");
+      }
+      if (missingHits !== 1) {
+        throw new Error(
+          `expected no retry for current WASM 404, got ${missingHits}`
+        );
+      }
     }
-    responseText(res, 404, "missing");
-  }, async (baseUrl) => {
-    const result = await runNodeScript(childInitScript(), [
-      `${baseUrl}/missing.wasm`,
-    ]);
-    if (result.status === 0) {
-      throw new Error("current WASM 404 unexpectedly succeeded");
-    }
-    if (missingHits !== 1) {
-      throw new Error(`expected no retry for current WASM 404, got ${missingHits}`);
-    }
-  });
+  );
 
   let failHits = 0;
   let successHits = 0;
-  await withServer(async (req, res) => {
-    if (req.url === "/fail.wasm") {
-      failHits += 1;
-      responseText(res, 503, "still warming");
-      return;
+  await withServer(
+    async (req, res) => {
+      if (req.url === "/fail.wasm") {
+        failHits += 1;
+        responseText(res, 503, "still warming");
+        return;
+      }
+      if (req.url === "/success.wasm") {
+        successHits += 1;
+        res.writeHead(200, { "Content-Type": "application/wasm" });
+        res.end(wasm);
+        return;
+      }
+      responseText(res, 404, "missing");
+    },
+    async (baseUrl) => {
+      const result = await runNodeScript(childRecoveryScript(), [
+        `${baseUrl}/fail.wasm`,
+        `${baseUrl}/success.wasm`,
+      ]);
+      if (result.status !== 0) {
+        throw new Error(
+          `current WASM rejected cache recovery failed:\n${result.stderr}`
+        );
+      }
+      if (failHits !== 3 || successHits !== 1) {
+        throw new Error(
+          `unexpected recovery request counts: fail=${failHits}, success=${successHits}`
+        );
+      }
     }
-    if (req.url === "/success.wasm") {
-      successHits += 1;
-      res.writeHead(200, { "Content-Type": "application/wasm" });
-      res.end(wasm);
-      return;
-    }
-    responseText(res, 404, "missing");
-  }, async (baseUrl) => {
-    const result = await runNodeScript(childRecoveryScript(), [
-      `${baseUrl}/fail.wasm`,
-      `${baseUrl}/success.wasm`,
-    ]);
-    if (result.status !== 0) {
-      throw new Error(`current WASM rejected cache recovery failed:\n${result.stderr}`);
-    }
-    if (failHits !== 3 || successHits !== 1) {
-      throw new Error(
-        `unexpected recovery request counts: fail=${failHits}, success=${successHits}`
-      );
-    }
-  });
+  );
 }
 
 function browserHtml({ verifierAssetBaseUrl = "/assets", customWasm = false }) {
@@ -298,7 +316,9 @@ function routeAssetPath(urlPath) {
 }
 
 async function launchBrowser(url) {
-  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "sui-loader-browser-"));
+  const userDataDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "sui-loader-browser-")
+  );
   const child = spawn(
     browserBin,
     [
@@ -334,7 +354,13 @@ async function stopBrowser(browser) {
     browser.child.kill("SIGKILL");
     await waitForExit(2000);
   }
-  await fs.rm(browser.userDataDir, { recursive: true, force: true });
+  // Chromium helpers can finish writing the profile after the parent exits.
+  await fs.rm(browser.userDataDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 100,
+  });
 }
 
 async function runBrowserScenario(name, options) {
@@ -347,93 +373,96 @@ async function runBrowserScenario(name, options) {
   const routeMode = options.routeMode || "success";
   const wasmMode = options.wasmMode || "success";
 
-  return withServer(async (req, res) => {
-    const url = new URL(req.url || "/", "http://127.0.0.1");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(browserHtml(options));
-      return;
-    }
-    if (url.pathname === "/__result") {
-      let body = "";
-      req.setEncoding("utf8");
-      req.on("data", (chunk) => {
-        body += chunk;
-      });
-      req.on("end", () => {
-        resultResolve(JSON.parse(body));
-        res.writeHead(204);
-        res.end();
-      });
-      return;
-    }
-    if (url.pathname === "/custom/current.wasm") {
-      routeCounts.set(url.pathname, (routeCounts.get(url.pathname) || 0) + 1);
-      res.writeHead(200, { "Content-Type": "application/wasm" });
-      res.end(wasm);
-      return;
-    }
-    if (url.pathname.startsWith("/dist/verification/")) {
-      await serveStaticFile(
-        res,
-        routeDistPath(url.pathname),
-        url.pathname.endsWith(".wasm")
-          ? "application/wasm"
-          : "text/javascript; charset=utf-8"
-      );
-      return;
-    }
-    if (url.pathname.startsWith("/assets/")) {
-      const key = `${url.pathname}${url.search}`;
-      routeCounts.set(key, (routeCounts.get(key) || 0) + 1);
-      if (url.pathname.endsWith("sui_move_wasm.js")) {
-        const baseKey = url.pathname;
-        const hits = routeCounts.get(baseKey) || 0;
-        if (routeMode === "missing") {
-          responseText(res, 404, "missing route");
-          return;
-        }
-        if (routeMode === "transient" && hits === 1 && !url.search) {
-          responseText(res, 503, "warming route");
-          return;
-        }
+  return withServer(
+    async (req, res) => {
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      if (url.pathname === "/") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(browserHtml(options));
+        return;
       }
-      if (url.pathname.endsWith(".wasm")) {
-        const baseKey = url.pathname;
-        const hits = routeCounts.get(baseKey) || 0;
-        if (wasmMode === "missing") {
-          responseText(res, 404, "missing wasm");
-          return;
-        }
-        if (wasmMode === "transient" && hits === 1) {
-          responseText(res, 503, "warming wasm");
-          return;
-        }
+      if (url.pathname === "/__result") {
+        let body = "";
+        req.setEncoding("utf8");
+        req.on("data", (chunk) => {
+          body += chunk;
+        });
+        req.on("end", () => {
+          resultResolve(JSON.parse(body));
+          res.writeHead(204);
+          res.end();
+        });
+        return;
       }
-      await serveStaticFile(
-        res,
-        routeAssetPath(url.pathname),
-        url.pathname.endsWith(".wasm")
-          ? "application/wasm"
-          : "text/javascript; charset=utf-8"
-      );
-      return;
+      if (url.pathname === "/custom/current.wasm") {
+        routeCounts.set(url.pathname, (routeCounts.get(url.pathname) || 0) + 1);
+        res.writeHead(200, { "Content-Type": "application/wasm" });
+        res.end(wasm);
+        return;
+      }
+      if (url.pathname.startsWith("/dist/verification/")) {
+        await serveStaticFile(
+          res,
+          routeDistPath(url.pathname),
+          url.pathname.endsWith(".wasm")
+            ? "application/wasm"
+            : "text/javascript; charset=utf-8"
+        );
+        return;
+      }
+      if (url.pathname.startsWith("/assets/")) {
+        const key = `${url.pathname}${url.search}`;
+        routeCounts.set(key, (routeCounts.get(key) || 0) + 1);
+        if (url.pathname.endsWith("sui_move_wasm.js")) {
+          const baseKey = url.pathname;
+          const hits = routeCounts.get(baseKey) || 0;
+          if (routeMode === "missing") {
+            responseText(res, 404, "missing route");
+            return;
+          }
+          if (routeMode === "transient" && hits === 1 && !url.search) {
+            responseText(res, 503, "warming route");
+            return;
+          }
+        }
+        if (url.pathname.endsWith(".wasm")) {
+          const baseKey = url.pathname;
+          const hits = routeCounts.get(baseKey) || 0;
+          if (wasmMode === "missing") {
+            responseText(res, 404, "missing wasm");
+            return;
+          }
+          if (wasmMode === "transient" && hits === 1) {
+            responseText(res, 503, "warming wasm");
+            return;
+          }
+        }
+        await serveStaticFile(
+          res,
+          routeAssetPath(url.pathname),
+          url.pathname.endsWith(".wasm")
+            ? "application/wasm"
+            : "text/javascript; charset=utf-8"
+        );
+        return;
+      }
+      responseText(res, 404, "missing");
+    },
+    async (baseUrl) => {
+      const browser = await launchBrowser(`${baseUrl}/`);
+      try {
+        const result = await Promise.race([
+          resultPromise,
+          delay(browserTimeoutMs).then(() => {
+            throw new Error(`${name}: timed out waiting for browser result`);
+          }),
+        ]);
+        return { result, routeCounts };
+      } finally {
+        await stopBrowser(browser);
+      }
     }
-    responseText(res, 404, "missing");
-  }, async (baseUrl) => {
-    const browser = await launchBrowser(`${baseUrl}/`);
-    try {
-      const result = await Promise.race([
-        resultPromise,
-        delay(browserTimeoutMs).then(() => {
-          throw new Error(`${name}: timed out waiting for browser result`);
-        }),
-      ]);
-      return { result, routeCounts };
-    } finally {
-      await stopBrowser(browser);
-    }
-  });
+  );
 }
 
 function countFor(counts, suffix) {
@@ -448,14 +477,18 @@ function countFor(counts, suffix) {
 
 async function runBrowserRouteChecks() {
   if (!(await pathExists(browserBin))) {
-    throw new Error(`Browser binary not found: ${browserBin}. Set BROWSER_BIN.`);
+    throw new Error(
+      `Browser binary not found: ${browserBin}. Set BROWSER_BIN.`
+    );
   }
 
   const success = await runBrowserScenario("route success", {
     verifierAssetBaseUrl: "/assets",
   });
   if (success.result.failureStage === "wasm_init") {
-    throw new Error(`route success failed at wasm_init: ${success.result.error}`);
+    throw new Error(
+      `route success failed at wasm_init: ${success.result.error}`
+    );
   }
   if (countFor(success.routeCounts, "sui_move_wasm.js") !== 2) {
     throw new Error("route success should not issue status-probe requests");
@@ -468,7 +501,9 @@ async function runBrowserRouteChecks() {
     verifierAssetBaseUrl: "/assets/",
   });
   if (slash.result.failureStage === "wasm_init") {
-    throw new Error(`route trailing slash failed at wasm_init: ${slash.result.error}`);
+    throw new Error(
+      `route trailing slash failed at wasm_init: ${slash.result.error}`
+    );
   }
 
   const routeTransient = await runBrowserScenario("route transient", {
@@ -481,7 +516,9 @@ async function runBrowserRouteChecks() {
     );
   }
   if (countFor(routeTransient.routeCounts, retryQueryParam) === 0) {
-    throw new Error("route transient retry did not use retry import specifiers");
+    throw new Error(
+      "route transient retry did not use retry import specifiers"
+    );
   }
 
   const routeMissing = await runBrowserScenario("route missing", {
@@ -518,7 +555,9 @@ async function runBrowserRouteChecks() {
     customWasm: true,
   });
   if (countFor(custom.routeCounts, "/assets/") !== 0) {
-    throw new Error("custom wasm override should not request routed verifier assets");
+    throw new Error(
+      "custom wasm override should not request routed verifier assets"
+    );
   }
 }
 

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { SUI_REPO_URL } from "../sui-workspace.mjs";
 import { getRepoRoot } from "./bytecode-verifier-manifest.mjs";
@@ -43,8 +44,11 @@ function readValue(argv, index, flag) {
 }
 
 function lsRemoteTags(repo) {
-  const result = spawnSync("git", ["ls-remote", "--tags", repo], {
+  const result = spawnSync("git", ["ls-remote", "--tags", "--", repo], {
     encoding: "utf8",
+    timeout: 60_000,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
   });
   if (result.error) {
     throw result.error;
@@ -129,6 +133,10 @@ function parseTagInventory(output) {
   return [...tagMap.values()].sort(compareTags);
 }
 
+export function inventorySuiTags(repo = SUI_REPO_URL) {
+  return parseTagInventory(lsRemoteTags(repo));
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const repoRoot = getRepoRoot();
@@ -142,7 +150,7 @@ async function main() {
         "sui-tags.json"
       );
 
-  const tags = parseTagInventory(lsRemoteTags(options.repo));
+  const tags = inventorySuiTags(options.repo);
   const inventory = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -161,7 +169,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error.message || error);
-  process.exit(1);
-});
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main().catch((error) => {
+    console.error(error.message || error);
+    process.exit(1);
+  });
+}

@@ -231,15 +231,10 @@ fn section_environment(line: &str) -> Option<String> {
     rest.split('.').next().map(|value| value.to_string())
 }
 
-fn append_other_environment_sections(
-    lines: &mut Vec<String>,
+fn other_environment_sections(
     existing_lockfile: &str,
     environment: &str,
-) -> Result<(), HelperError> {
-    if existing_lockfile.trim().is_empty() {
-        return Ok(());
-    }
-
+) -> Result<BTreeMap<String, Vec<String>>, HelperError> {
     existing_lockfile.parse::<toml::Value>().map_err(|error| {
         HelperError::with_code(
             "malformed_lockfile",
@@ -247,49 +242,20 @@ fn append_other_environment_sections(
         )
     })?;
 
-    let mut current_section = vec![];
-    let mut in_other_environment = false;
-
-    let flush = |lines: &mut Vec<String>, section: &mut Vec<String>| {
-        if !section.is_empty() {
-            lines.append(section);
-            lines.push(String::new());
-        }
-    };
-
+    let mut sections: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut current = None;
     for line in existing_lockfile.lines() {
-        if let Some(section_environment) = section_environment(line) {
-            if in_other_environment {
-                flush(lines, &mut current_section);
-            }
-            in_other_environment = section_environment != environment;
-            current_section = if in_other_environment {
-                vec![line.to_string()]
-            } else {
-                vec![]
-            };
-            continue;
-        }
-
         if line.trim_start().starts_with('[') {
-            if in_other_environment {
-                flush(lines, &mut current_section);
-            }
-            in_other_environment = false;
-            current_section.clear();
-            continue;
+            current = section_environment(line).filter(|name| name != environment);
         }
-
-        if in_other_environment {
-            current_section.push(line.to_string());
+        if let Some(name) = current.as_ref() {
+            sections
+                .entry(name.clone())
+                .or_default()
+                .push(line.to_string());
         }
     }
-
-    if in_other_environment {
-        flush(lines, &mut current_section);
-    }
-
-    Ok(())
+    Ok(sections)
 }
 
 pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperError> {
@@ -318,6 +284,7 @@ pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperE
     let root_manifest = manifest_from_files(&input.root.id, &input.root.files, &input.environment)?;
     let root_id = package_graph_id_name(&root_manifest.0);
     packages.push(LockfileV4GenerateResolvedPackage {
+        use_environment: input.environment.clone(),
         id: root_id,
         source: input.root.source,
         manifest_name: root_manifest.0.name.clone(),
@@ -333,8 +300,12 @@ pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperE
                 package.id
             )));
         }
-        let manifest = manifest_from_files(&package.id, &package.files, &input.environment)?;
+        let use_environment = package
+            .use_environment
+            .unwrap_or_else(|| input.environment.clone());
+        let manifest = manifest_from_files(&package.id, &package.files, &use_environment)?;
         packages.push(LockfileV4GenerateResolvedPackage {
+            use_environment,
             id: package.id,
             source: package.source,
             manifest_name: manifest.0.name.clone(),
@@ -376,13 +347,16 @@ pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperE
         String::new(),
     ];
 
+    let mut active = Vec::new();
     for package in &packages {
         let is_root = matches!(package.source, LockfileV4Source::Root);
-        lines.push(format!("[pinned.{}.{}]", input.environment, package.id));
-        lines.push(format_source(&package.source, is_root, &package.id)?);
-        lines.push(format!(
+        active.push(format!("[pinned.{}.{}]", input.environment, package.id));
+        active.push(format_source(&package.source, is_root, &package.id)?);
+        // Matches move-package-alt::graph::to_lockfile: the pin belongs to the
+        // root environment's section but records the resolved node environment.
+        active.push(format!(
             "use_environment = {}",
-            toml_string(&input.environment)
+            toml_string(&package.use_environment)
         ));
         let digest = manifest_digest::compute_manifest_digest_from_combined(
             package.combined_dependencies.clone(),
@@ -393,14 +367,26 @@ pub(crate) fn generate(input: LockfileV4GenerateInput) -> Result<String, HelperE
                 package.id
             ))
         })?;
-        lines.push(format!("manifest_digest = {}", toml_string(&digest)));
+        active.push(format!("manifest_digest = {}", toml_string(&digest)));
         let deps = generated_deps(package, &packages, &package_ids, &manifest_name_to_ids)?;
-        lines.push(format_deps(&deps));
-        lines.push(String::new());
+        active.push(format_deps(&deps));
+        active.push(String::new());
     }
 
-    if let Some(existing_lockfile) = input.existing_lockfile.as_deref() {
-        append_other_environment_sections(&mut lines, existing_lockfile, &input.environment)?;
+    // The Sui package manager stores ParsedLockfile::pinned in a BTreeMap.
+    let mut environments = match input.existing_lockfile.as_deref() {
+        Some(existing) if !existing.trim().is_empty() => {
+            other_environment_sections(existing, &input.environment)?
+        }
+        _ => BTreeMap::new(),
+    };
+    environments.insert(input.environment, active);
+    for mut section in environments.into_values() {
+        while section.last().is_some_and(|line| line.trim().is_empty()) {
+            section.pop();
+        }
+        lines.append(&mut section);
+        lines.push(String::new());
     }
 
     Ok(lines.join("\n"))

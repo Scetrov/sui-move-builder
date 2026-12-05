@@ -22,7 +22,11 @@ dependency snapshots, reference bytecode, and any transaction/RPC results.
   certificate, networking, or randomness validation.
 - Compatibility replacements are declared in `scripts/compat/manifest.json`.
   The prepared WASM build must use those declared replacements; missing
-  overlays are build failures.
+  overlays are build failures. The fixed testnet probe (`testnet-v1.85.2`)
+  uses the selected upstream Fastcrypto revision for P-256, Ristretto, zkLogin,
+  and rangeproof verification. The P-256 WASM patch only disambiguates the
+  integer encoding trait. These natives may be reached through full Move tests;
+  the World fixture is not a cryptographic conformance suite.
 - `move-package-alt` and `move-package-alt-compilation` are compatibility-hollow
   placeholders in the prepared WASM build. The supported package-manager
   behavior is implemented in local Rust/WASM helpers and covered by parity
@@ -219,6 +223,12 @@ The following JSON block is checked against `scripts/compat/manifest.json` by
       "category": "native-attestation",
       "reachability": "only when the linked upstream crate calls this patched module",
       "behavior": "native returns a not-supported error code"
+    },
+    "protocolConfigReachabilityWasm": {
+      "compatFile": "protocol_config_reachability_wasm.rs",
+      "category": "test-instrumentation",
+      "reachability": "testnet-v1.85.2 WASM protocol configuration and native unit-test paths",
+      "behavior": "disables node-only Antithesis event emission from sui-protocol-config/src/reachability.rs; preserves the predicate type and does not change protocol feature gates"
     },
     "rangeproofs": {
       "compatFile": "rangeproofs.rs",

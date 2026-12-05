@@ -162,7 +162,10 @@ export async function loadVerificationWasmCandidates(
           verifier,
           verifierAssetBaseUrl
         );
-        const mod = await loadBundledBytecodeVerifier(verifier, importSpecifier);
+        const mod = await loadBundledBytecodeVerifier(
+          verifier,
+          importSpecifier
+        );
         return {
           mod,
           referenceBytecode,
@@ -286,7 +289,7 @@ function normalizedVerifierAssetBaseUrl(
     try {
       url = new URL(raw);
     } catch {
-      invalid("absolute URLs must be valid HTTP(S) URLs");
+      return invalid("absolute URLs must be valid HTTP(S) URLs");
     }
     if (url.search || url.hash) {
       invalid("query strings and hashes are not supported");
@@ -299,7 +302,9 @@ function normalizedVerifierAssetBaseUrl(
     }
     return trimTrailingSlash(raw);
   }
-  invalid("use a root-relative path such as /assets or an absolute HTTP(S) URL");
+  invalid(
+    "use a root-relative path such as /assets or an absolute HTTP(S) URL"
+  );
 }
 
 function verifierImportSpecifier(
@@ -364,7 +369,9 @@ async function shouldRetryRouteImport(
   return true;
 }
 
-async function routeImportStatus(specifier: string): Promise<number | undefined> {
+async function routeImportStatus(
+  specifier: string
+): Promise<number | undefined> {
   const url = statusProbeUrl(specifier);
   if (!url || typeof fetch !== "function") {
     return undefined;

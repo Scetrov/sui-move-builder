@@ -56,6 +56,8 @@ For code or documentation changes, keep claims tied to verified behavior. Do not
 
 When adding a parity-sensitive integration test, update `test/integration/run.mjs`, the representative package scripts when needed, and this guide's required verification list in the same change.
 
+Run the fixed-lane maintenance gates with matching prepared WASM and checksum-verified official CLIs: `npm run test:maintenance:mainnet` (`mainnet-v1.71.1`, Basics), `npm run test:maintenance:testnet` (`testnet-v1.85.2`, World), and `npm run test:maintenance:devnet` (`devnet-v1.71.0`, local probe). Build lite/full and JS first; build the testnet verification profile for its version check. Each gate compares ordered bytecode and dependency IDs, digest, lockfile behavior, and full root test output; World also checks unpublished-dependency rejection. These are separate from general parity and do not certify other releases.
+
 `testMovePackage` is a full-artifact API. Do not add public test-runner options or lite/root exports only to satisfy integration tests. The unit-test output parity case covers the currently exposed full API behavior.
 
 Publication update helpers consume successful external execution results and prepared build outputs. Do not add DApp Kit, wallet, signer, gas, sender, PTB execution, transaction-construction helpers, or non-CLI synthetic file creation to satisfy browser deployment examples.

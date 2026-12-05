@@ -264,7 +264,11 @@ async function fetchWasmWithRetry(
   init?: unknown
 ): Promise<Response> {
   let lastError: unknown;
-  for (let attempt = 0; attempt <= WASM_FETCH_RETRY_DELAYS_MS.length; attempt++) {
+  for (
+    let attempt = 0;
+    attempt <= WASM_FETCH_RETRY_DELAYS_MS.length;
+    attempt++
+  ) {
     try {
       const fileUrl = asFileUrl(input);
       const response = fileUrl

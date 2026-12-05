@@ -1,0 +1,26 @@
+groups:
+  - name: sui-maintenance
+    interval: 1m
+    rules:
+      - alert: SuiCanaryDiscoveryStale
+        expr: |
+          (time() - sui_canary_last_discovery_timestamp_seconds >= 21600)
+          or absent(sui_canary_last_discovery_timestamp_seconds{lane="mainnet"})
+          or absent(sui_canary_last_discovery_timestamp_seconds{lane="testnet"})
+          or absent(sui_canary_last_discovery_timestamp_seconds{lane="devnet"})
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sui {{ $labels.lane }} release discovery is stale or missing"
+      - alert: SuiCanaryHandoffStale
+        expr: time() - sui_canary_pending_handoff_timestamp_seconds >= 21600
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sui {{ $labels.lane }} signed handoff has no terminal hosted result"
+      - alert: SuiCanaryPublicationBlocked
+        expr: sui_canary_publication_blocked == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sui {{ $labels.lane }} publication is blocked"

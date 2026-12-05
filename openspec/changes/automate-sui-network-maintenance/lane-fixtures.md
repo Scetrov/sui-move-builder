@@ -1,0 +1,21 @@
+# Lane fixture pins and native controls
+
+These are fixed fixture qualification releases, not moving heads or claims of WASM support. All CLI versions below are from the official `sui-<tag>-ubuntu-x86_64.tgz` assets of the matching [MystenLabs/sui releases](https://github.com/MystenLabs/sui/releases). Each checksum is the SHA-256 in the release asset metadata; the downloaded archives were checked before use, and the CLI commit suffixes were checked against the tag commits.
+
+| Lane    | Release tag       | Sui commit                                 | CLI identity          | Archive SHA-256                                                    |
+| ------- | ----------------- | ------------------------------------------ | --------------------- | ------------------------------------------------------------------ |
+| Mainnet | `mainnet-v1.71.1` | `2f5992f189cd24445cd010ccf0aa7ff418ff93b1` | `1.71.1-2f5992f189cd` | `ca6bc791596d5def88500b653b5db718e72dd0d2b58039ad118f74ef9e6761a5` |
+| Testnet | `testnet-v1.85.2` | `e36218779b8cae73cd5cd3bb07d7eef899385fa1` | `1.85.2-e36218779b8c` | `674cd6c45b025242be13d70dc97e13924f1ac161ea1e5be048d28f02994c046f` |
+| Devnet  | `devnet-v1.71.0`  | `a3cc4467c9de48410a01fc2b6f3c1bff48780e5f` | `1.71.0-a3cc4467c9de` | `69815ad7a3c761942126aaefdb9a47549c5e86fe3e0e8fe0718ca700f45666fd` |
+
+Use separate disposable checkouts and CLI homes. The build command is `sui move build -p <root> --build-env <lane> --dump-bytecode-as-base64 --no-tree-shaking`, with `--with-unpublished-dependencies` only for the flagged case. Run root tests with `sui move test -p <root> -e <lane>`. Counts below are native control results for the fixed releases, not expected values to substitute for CLI output during future parity comparisons.
+
+- **Mainnet:** `examples/move/basics` and its local framework packages from the mainnet Sui commit in the table, without rewriting its legacy manifest. Offline CLI build generated `Move.lock` and returned five ordered modules, two dependency IDs, and a 32-byte digest. Root tests passed 1/1.
+- **Testnet:** `contracts/{currency,core,inventory}` from [World v1.1.23](https://github.com/evefrontier/world-contracts/tree/e1fc7a717326bc921351b5a0380367208fa8c964), commit `e1fc7a717326bc921351b5a0380367208fa8c964` (MIT, CCP ehf.). Preserve the local sibling layout and the lock-pinned Sui/MoveStdlib commit `2a0becb2fcc6989e492981104af67f62f2c9511a`. Respect the `testnet` environment, not the `test` alias. The matching CLI built `currency` (one module), `core` (14), and flagged `inventory` (26). Each returned two dependency IDs and a 32-byte digest. All three original root locks remained byte-identical, and `core` tests passed 165/165. **Negative control:** unflagged `inventory` exited 1 and named unpublished dependencies `core, creation, power, variant`; the flagged build must pass with the same inputs.
+- **Devnet:** materialize the [local probe](../../../test/integration/fixtures/maintenance/devnet/) as `<scratch>/devnet_probe` alongside `<scratch>/crates/sui-framework/packages/move-stdlib` from the devnet Sui commit in the table. The CLI's built-in environments are mainnet and testnet, so the manifest declares an offline test environment named `devnet` with fixture ID `2`, not a claim about a live chain ID. It explicitly selects the `testnet` environment of the local, pinned MoveStdlib as a dependency of that root. Offline CLI build generated `Move.lock` and returned one module, one dependency ID, and a 32-byte digest; root tests passed 1/1 and left the generated lock unchanged.
+
+## WASM qualification
+
+The [fixed lane recipes](../../../scripts/maintenance/README.md) reproduce all three gates with matching CLIs and prepared WASM. Lite and full compare ordered module bytes, ordered dependency IDs, digest and lockfile bytes. Full compares root test output. The World fixture also requires the CLI and WASM to reject unflagged inventory and compares the flagged build without normalizing bytecode. On devnet, the generated and reused lock preserve `use_environment = "testnet"` for MoveStdlib.
+
+The mainnet baseline also passes `release:check`, `test:audit`, `test:browser` and the fresh `apps-kiosk` and `deeptrade` historical proofs. These fixed checks do not certify newer moving heads, independent hosted builds, or consumer deployments.

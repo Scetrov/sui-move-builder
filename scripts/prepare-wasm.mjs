@@ -15,6 +15,11 @@ import {
   deletePatchState,
   writePatchState,
 } from "./wasm/context.mjs";
+import {
+  cleanStrippedCargoArraySeparators,
+  redirectHollowDependency,
+} from "./wasm/hollow-dependency.mjs";
+import { readFrozenCargoLock } from "./wasm/frozen-lock.mjs";
 
 const context = createWasmBuildContext();
 const {
@@ -244,15 +249,125 @@ async function main() {
       );
     }
 
+    const frozenLock = await readFrozenCargoLock();
+    const tokioVersion =
+      process.env.SUI_WASM_TOKIO_VERSION ?? buildConfig.versions.tokio;
+    if (!/^\d+\.\d+\.\d+$/.test(tokioVersion)) {
+      throw new Error("SUI_WASM_TOKIO_VERSION must be an exact Tokio version");
+    }
+
     const compatManifest = await loadCompatManifest(compatDir);
     const stubTemplates = compatManifest.stubTemplates;
-    const offendingCrates = compatManifest.offendingCrates;
+    const fcCommit =
+      process.env.SUI_WASM_FASTCRYPTO_REV ||
+      buildConfig.versions.fastcrypto.rev;
+    const testnetProbe =
+      context.suiVersion.commit === "e36218779b8cae73cd5cd3bb07d7eef899385fa1";
+    const useUpstreamFastcrypto =
+      testnetProbe && fcCommit === "a58b2984d6ac827b40c48fc0f2478a46569b5b17";
+    // Preserve the selected release's real zkLogin dependency chain.
+    const upstreamCryptoCrates = new Set([
+      "fastcrypto-zkp",
+      "neptune",
+      "blst",
+      "blstrs",
+    ]);
+    const offendingCrates = compatManifest.offendingCrates.filter(
+      (name) => !useUpstreamFastcrypto || !upstreamCryptoCrates.has(name)
+    );
     const emptyStubCrates = new Set(compatManifest.emptyStubCrates || []);
     const filePatches = compatManifest.filePatches;
 
     // 1. Keep a pristine Sui checkout, then create a disposable patched worktree.
     await ensureSuiSourceCheckout(suiBuildConfig);
     await prepareSuiWorktree(suiBuildConfig);
+
+    if (testnetProbe) {
+      const reachabilityPatch = filePatches.protocolConfigReachabilityWasm;
+      if (!reachabilityPatch) {
+        throw new Error("Missing testnet protocol config reachability overlay");
+      }
+      const protocolDir = path.join(
+        suiWorkDir,
+        "crates/sui-protocol-config/src"
+      );
+      const protocolLib = path.join(protocolDir, "lib.rs");
+      const source = await fs.readFile(protocolLib, "utf8");
+      const reachability = "pub mod reachability;";
+      const sdkExport = "pub use antithesis_sdk::linkme;";
+      if (
+        [reachability, sdkExport].some(
+          (line) => source.split(line).length !== 2
+        )
+      ) {
+        throw new Error(
+          `Unexpected protocol config reachability declarations in ${protocolLib}`
+        );
+      }
+      await fs.copyFile(
+        path.join(compatDir, reachabilityPatch),
+        path.join(protocolDir, "reachability_wasm.rs")
+      );
+      const nativeOnly = '#[cfg(not(target_arch = "wasm32"))]\n';
+      await fs.writeFile(
+        protocolLib,
+        source
+          .replace(
+            reachability,
+            `${nativeOnly}${reachability}\n#[cfg(target_arch = "wasm32")]\n#[path = "reachability_wasm.rs"]\n${reachability}`
+          )
+          .replace(sdkExport, `${nativeOnly}${sdkExport}`)
+      );
+      // The upstream stdlib package's doc generator needs host Git and process
+      // APIs. Keep it on non-WASM targets; the unit runner only uses stdlib helpers.
+      const stdlibDir = path.join(
+        suiWorkDir,
+        "external-crates/move/crates/move-stdlib"
+      );
+      const stdlibCargo = path.join(stdlibDir, "Cargo.toml");
+      const hostDependencies = [
+        "move-docgen",
+        "move-package-compilation",
+        "move-package",
+        "tokio",
+      ];
+      let cargo = await fs.readFile(stdlibCargo, "utf8");
+      for (const name of hostDependencies) {
+        const declaration = `${name}.workspace = true\n`;
+        if (cargo.split(declaration).length !== 2) {
+          throw new Error(`Unexpected ${name} declaration in ${stdlibCargo}`);
+        }
+        cargo = cargo.replace(declaration, "");
+      }
+      await fs.writeFile(
+        stdlibCargo,
+        `${cargo}\n[target.'cfg(not(target_arch = "wasm32"))'.dependencies]\n${hostDependencies.map((name) => `${name}.workspace = true\n`).join("")}`
+      );
+      const stdlibLib = path.join(stdlibDir, "src/lib.rs");
+      let stdlib = await fs.readFile(stdlibLib, "utf8");
+      stdlib = stdlib.replace(
+        "    fs,\n    io::Stdout,\n    path::{Path, PathBuf},",
+        "    path::PathBuf,"
+      );
+      for (const declaration of [
+        "use move_docgen::DocgenOptions;",
+        "use move_package::Vanilla;",
+        "use move_package_compilation::build_config::BuildConfig;",
+        "const REFERENCES_TEMPLATE:",
+        "const OVERVIEW_TEMPLATE:",
+        "pub async fn build_doc(",
+        "pub(crate) fn build_config(",
+      ]) {
+        if (stdlib.split(declaration).length !== 2) {
+          throw new Error(`Unexpected ${declaration} in ${stdlibLib}`);
+        }
+        stdlib = stdlib.replace(declaration, `${nativeOnly}${declaration}`);
+      }
+      await fs.writeFile(
+        stdlibLib,
+        `${stdlib}\n${nativeOnly}use std::{fs, io::Stdout, path::Path};\n`
+      );
+    }
 
     // 2. Prepare our crate within Sui workspace
     const crateDir = path.join(suiWorkDir, "crates", "sui-move-wasm");
@@ -281,6 +396,16 @@ async function main() {
     console.log("Patching Cargo.toml paths...");
     const cargoTomlPath = path.join(crateDir, "Cargo.toml");
     let cargoContent = await fs.readFile(cargoTomlPath, "utf8");
+    if (testnetProbe) {
+      // Full links instant through parking_lot. Select its wasm-bindgen clock
+      // rather than leaving an unresolved raw `now` symbol at link time.
+      cargoContent = cargoContent
+        .replace(/^(testing\s*=\s*\[[^\n]*)(\])$/m, '$1, "dep:instant"$2')
+        .replace(
+          "[dependencies]\n",
+          '[dependencies]\ninstant = { version = "=0.1.12", optional = true, features = ["wasm-bindgen"] }\n'
+        );
+    }
 
     // Replace vendor paths with relative paths to .sui root's external-crates
     // From: path = "vendor/move/crates/..."
@@ -420,7 +545,7 @@ async function main() {
 
       workspaceContent = workspaceContent.replace(
         /tokio = "=1\.47\.1"/g,
-        `tokio = { version = "=${buildConfig.versions.tokio}", default-features = false, features = ["sync", "macros", "rt", "io-util"] }`
+        `tokio = { version = "=${tokioVersion}", default-features = false, features = ["sync", "macros", "rt", "io-util"] }`
       );
 
       // 4. Patch workspace roots: Restore [patch.crates-io] and unified workspace dependencies
@@ -430,16 +555,17 @@ async function main() {
       );
 
       // Define vendor paths early
-      const fcCommit =
-        process.env.SUI_WASM_FASTCRYPTO_REV ||
-        buildConfig.versions.fastcrypto.rev;
       const vendorDir = generatedVendorDir;
       const fcDir = path.join(vendorDir, "fastcrypto");
       const secpDir = path.join(vendorDir, "rust-secp256k1");
 
       const patchHeader = "[patch.crates-io]";
       const patches = [
-        `blst = { path = "${path.join(generatedStubsDir, "blst-wasm-stub")}" }`,
+        ...(useUpstreamFastcrypto
+          ? []
+          : [
+              `blst = { path = "${path.join(generatedStubsDir, "blst-wasm-stub")}" }`,
+            ]),
         `rayon = { path = "${path.join(generatedStubsDir, "rayon-stub")}" }`,
 
         // Dynamic Exhaustive Patches
@@ -672,6 +798,12 @@ async function main() {
         "fastcrypto/src/secp256r1/mod.rs",
         "fastcrypto/src/groups/ristretto255.rs",
       ]);
+      if (useUpstreamFastcrypto) {
+        // Vendor manifests are modified by prepare and must not retain stale hollows.
+        await run("git", ["checkout", "HEAD", "--", ":(glob)**/Cargo.toml"], {
+          cwd: fcDir,
+        });
+      }
 
       // Patch fastcrypto secp256r1 for the WASM-compatible dependency set.
       const fcSecp256r1 = path.join(
@@ -681,7 +813,22 @@ async function main() {
         "secp256r1",
         "mod.rs"
       );
-      if (await fs.stat(fcSecp256r1).catch(() => false)) {
+      if (useUpstreamFastcrypto) {
+        // On wasm32, k256 and p256 use the same integer type. Explicitly select
+        // P-256 field encoding for the P-256 order without changing the algorithm.
+        const source = await fs.readFile(fcSecp256r1, "utf8");
+        const orderEncoding = "NistP256::ORDER.encode_field_bytes()";
+        if (source.split(orderEncoding).length !== 2) {
+          throw new Error(`Unexpected P-256 order encoding in ${fcSecp256r1}`);
+        }
+        await fs.writeFile(
+          fcSecp256r1,
+          source.replace(
+            orderEncoding,
+            "<_ as FieldBytesEncoding<NistP256>>::encode_field_bytes(&NistP256::ORDER)"
+          )
+        );
+      } else if (await fs.stat(fcSecp256r1).catch(() => false)) {
         console.log(
           "Patching fastcrypto secp256r1/mod.rs with compat source..."
         );
@@ -699,6 +846,7 @@ async function main() {
         "ristretto255.rs"
       );
       if (
+        !useUpstreamFastcrypto &&
         filePatches.fastcryptoRistretto255Mod &&
         (await fs.stat(fcRistretto255).catch(() => false))
       ) {
@@ -716,13 +864,16 @@ async function main() {
       console.log("Patching vendored manifests...");
       await patchAllCargoTomls(vendorDir);
 
+      // Some Sui revisions omit VDF or threshold BLS from the workspace. An
+      // unnecessary Git patch can reorder Cargo's patch.unused entries and
+      // reject an otherwise identical frozen lock under --locked.
+      const hasFastcryptoTbls = /^fastcrypto-tbls\s*=/m.test(workspaceContent);
+      const hasFastcryptoVdf = /^fastcrypto-vdf\s*=/m.test(workspaceContent);
       const patchGit = `
 [patch.'https://github.com/MystenLabs/fastcrypto']
 fastcrypto = { path = "${path.join(fcDir, "fastcrypto")}" }
-fastcrypto-zkp = { path = "${path.join(generatedStubsDir, "fastcrypto-zkp-hollow-stub")}" }
-fastcrypto-tbls = { path = "${path.join(fcDir, "fastcrypto-tbls")}" }
-fastcrypto-vdf = { path = "${path.join(fcDir, "fastcrypto-vdf")}" }
-`;
+fastcrypto-zkp = { path = "${useUpstreamFastcrypto ? path.join(fcDir, "fastcrypto-zkp") : path.join(generatedStubsDir, "fastcrypto-zkp-hollow-stub")}" }
+${hasFastcryptoTbls ? `fastcrypto-tbls = { path = "${path.join(fcDir, "fastcrypto-tbls")}" }\n` : ""}${hasFastcryptoVdf ? `fastcrypto-vdf = { path = "${path.join(fcDir, "fastcrypto-vdf")}" }\n` : ""}`;
       workspaceContent += patchGit;
 
       // ENSURE [workspace.dependencies] exists
@@ -751,9 +902,21 @@ fastcrypto-vdf = { path = "${path.join(fcDir, "fastcrypto-vdf")}" }
         `getrandom = { version = "${buildConfig.versions.getrandom}", features = ["js"] }`,
         `blstrs = { path = "${path.join(generatedStubsDir, "blstrs-hollow-stub")}" }`,
         `fastcrypto-zkp = { path = "${path.join(generatedStubsDir, "fastcrypto-zkp-hollow-stub")}" }`,
-        `fastcrypto-tbls = { path = "${path.join(generatedStubsDir, "fastcrypto-tbls-hollow-stub")}" }`,
-        `fastcrypto-vdf = { path = "${path.join(generatedStubsDir, "fastcrypto-vdf-hollow-stub")}" }`,
-      ];
+        ...(hasFastcryptoTbls
+          ? [
+              `fastcrypto-tbls = { path = "${path.join(generatedStubsDir, "fastcrypto-tbls-hollow-stub")}" }`,
+            ]
+          : []),
+        ...(hasFastcryptoVdf
+          ? [
+              `fastcrypto-vdf = { path = "${path.join(generatedStubsDir, "fastcrypto-vdf-hollow-stub")}" }`,
+            ]
+          : []),
+      ].filter(
+        (dep) =>
+          !useUpstreamFastcrypto ||
+          !upstreamCryptoCrates.has(dep.split(" = ")[0])
+      );
 
       let additions = "";
       for (const dep of wsDeps) {
@@ -839,53 +1002,6 @@ panic = "abort"
       if (!content.includes("wasm-bindgen")) {
         content += '\n[dependencies.wasm-bindgen]\nversion = "0.2"\n';
         await fs.writeFile(moveUnitTestCargo, content);
-      }
-    }
-
-    // Keep external-crates/move/Cargo.toml parseable after manifest rewrites.
-    const moveWorkspaceToml = path.join(
-      suiWorkDir,
-      "external-crates",
-      "move",
-      "Cargo.toml"
-    );
-    if (await fs.stat(moveWorkspaceToml).catch(() => false)) {
-      let content = await fs.readFile(moveWorkspaceToml, "utf-8");
-      // If we find members = [ but the closing ] is inside a comment or missing before [workspace.dependencies]
-      if (
-        content.includes("members = [") &&
-        content.includes("[workspace.dependencies]")
-      ) {
-        const parts = content.split("[workspace.dependencies]");
-        const membersPart = parts[0];
-        // Check whether the members array has a valid uncommented closing bracket.
-        const closingIndex = membersPart.lastIndexOf("]");
-        const commentIndex = membersPart.lastIndexOf("#");
-        if (
-          closingIndex < commentIndex &&
-          membersPart
-            .trim()
-            .endsWith('# "move-execution/$CUT/crates/move-vm-types"]')
-        ) {
-          console.log(
-            "Adding missing closing bracket in external-crates/move/Cargo.toml..."
-          );
-          content = content.replace(
-            '# "move-execution/$CUT/crates/move-vm-types"]',
-            '# "move-execution/$CUT/crates/move-vm-types"]\n]'
-          );
-          await fs.writeFile(moveWorkspaceToml, content);
-        } else if (!membersPart.trim().endsWith("]")) {
-          // Ensure the members array has a closing bracket.
-          console.log(
-            "Adding closing bracket in external-crates/move/Cargo.toml..."
-          );
-          content = content.replace(
-            "[workspace.dependencies]",
-            "]\n\n[workspace.dependencies]"
-          );
-          await fs.writeFile(moveWorkspaceToml, content);
-        }
       }
     }
 
@@ -996,7 +1112,12 @@ panic = "abort"
             nativesSrc,
             "crypto/rangeproofs.rs"
           );
-          if (await fs.stat(rangeproofsTarget).catch(() => false)) {
+          // The pinned testnet native registers both rangeproof verification
+          // entrypoints and has the upstream Ristretto/Bulletproofs backend.
+          if (
+            !useUpstreamFastcrypto &&
+            (await fs.stat(rangeproofsTarget).catch(() => false))
+          ) {
             if (!filePatches.rangeproofs) {
               throw new Error(
                 `Missing filePatches.rangeproofs in ${compatManifest.manifestPath}; ${rangeproofsTarget} exists in the selected Sui source.`
@@ -1129,8 +1250,25 @@ panic = "abort"
         `Missing move-unit-test runner patch compatSource: ${patchedRunnerStub}`
       );
     }
-    console.log("Applying move-unit-test/src/test_runner.rs compat source...");
-    await fs.copyFile(patchedRunnerStub, moveUnitTestRunner);
+    if (testnetProbe) {
+      // Retain the pinned constructor and VMConfig::new_for_test setup. The
+      // WASM runner has no host clock; preserve the deterministic timing policy.
+      const runner = await fs.readFile(moveUnitTestRunner, "utf8");
+      const clockImport = "    time::Instant,\n";
+      if (runner.split(clockImport).length !== 2) {
+        throw new Error(`Unexpected clock import in ${moveUnitTestRunner}`);
+      }
+      await fs.writeFile(
+        moveUnitTestRunner,
+        runner.replace(clockImport, "") +
+          `\n#[cfg(not(target_arch = "wasm32"))]\nuse std::time::Instant;\n\n#[cfg(target_arch = "wasm32")]\nstruct Instant;\n\n#[cfg(target_arch = "wasm32")]\nimpl Instant {\n    fn now() -> Self { Self }\n    fn elapsed(&self) -> std::time::Duration { std::time::Duration::ZERO }\n}\n`
+      );
+    } else {
+      console.log(
+        "Applying move-unit-test/src/test_runner.rs compat source..."
+      );
+      await fs.copyFile(patchedRunnerStub, moveUnitTestRunner);
+    }
 
     const moveVmRuntimeSrc = path.join(
       suiWorkDir,
@@ -1244,6 +1382,7 @@ panic = "abort"
 
           // Inject neptune into fastcrypto-zkp if missing
           if (
+            !useUpstreamFastcrypto &&
             content.includes('name = "fastcrypto-zkp"') &&
             !content.includes("neptune =")
           ) {
@@ -1336,10 +1475,9 @@ panic = "abort"
                   console.log(
                     `    Removing ${item} from workspace members in ${fullPath}`
                   );
-                  content = content.replace(memberRegex, "");
-                  content = content.replace(/,\s*,/g, ",");
-                  content = content.replace(/\[\s*,/g, "[");
-                  content = content.replace(/,\s*\]/g, "]");
+                  content = cleanStrippedCargoArraySeparators(
+                    content.replace(memberRegex, "")
+                  );
                   changed = true;
                 }
               }
@@ -1358,32 +1496,15 @@ panic = "abort"
               }
             }
 
-            const escapedItem = item.replace(/-/g, "[\\-]");
-            const blockRegex = new RegExp(
-              `^\\s*${escapedItem}\\s*=[\\s\\S]*?\\n(?=\\s*[\\w\\-\\.]+\\s*=|\\s*\\[|\\s*$)`,
-              "gm"
+            const redirected = redirectHollowDependency(
+              content,
+              item,
+              namedStubDir
             );
-
-            if (blockRegex.test(content)) {
-              console.log(`    Hollowing out ${item} block in ${fullPath}`);
-              content = content.replace(
-                blockRegex,
-                `${item} = { path = "${namedStubDir}", default-features = false }\n`
-              );
+            if (redirected !== content) {
+              console.log(`    Hollowing out ${item} in ${fullPath}`);
+              content = redirected;
               changed = true;
-            } else {
-              const singleRegex = new RegExp(
-                `^\\s*${escapedItem}\\s*=[[^\\n]*`,
-                "gm"
-              );
-              if (singleRegex.test(content)) {
-                console.log(`    Hollowing out ${item} single in ${fullPath}`);
-                content = content.replace(
-                  singleRegex,
-                  `${item} = { path = "${namedStubDir}", default-features = false }`
-                );
-                changed = true;
-              }
             }
 
             // 2. STRIP FROM FEATURES & INLINE TABLES:
@@ -1421,17 +1542,16 @@ panic = "abort"
               }
             }
             if (featuresChanged) {
-              content = sections.join("\n[");
-              content = content.replace(/,\s*,/g, ",");
-              content = content.replace(/\[\s*,/g, "[");
-              content = content.replace(/,\s*\]/g, "]");
+              content = cleanStrippedCargoArraySeparators(sections.join("\n["));
               changed = true;
             }
           }
 
           // Redirect native dependencies to generated stub crates.
           const stubs = {
-            blst: path.join(generatedStubsDir, "blst-wasm-stub"),
+            ...(useUpstreamFastcrypto
+              ? {}
+              : { blst: path.join(generatedStubsDir, "blst-wasm-stub") }),
             "secp256k1-sys": path.join(generatedStubsDir, "secp256k1-sys-stub"),
             errno: path.join(generatedStubsDir, "errno0314-stub"),
             zstd: path.join(generatedStubsDir, "zstd0123-stub"),
@@ -1481,7 +1601,7 @@ panic = "abort"
             if (regex.test(content)) {
               content = content.replace(regex, (match) => {
                 const isOptional = match.includes("optional = true");
-                return `tokio = { version = "=1.47.1", default-features = false, features = ["sync", "macros", "rt", "io-util", "time"]${isOptional ? ", optional = true" : ""} }`;
+                return `tokio = { version = "=${tokioVersion}", default-features = false, features = ["sync", "macros", "rt", "io-util", "time"]${isOptional ? ", optional = true" : ""} }`;
               });
               changed = true;
             }
@@ -1531,11 +1651,16 @@ panic = "abort"
       await patchAllCargoTomls(vendorDir);
     }
     await patchAllCargoTomls(crateDir);
-    await refreshPatchedFastcryptoLocks(suiWorkDir);
-    await refreshPinnedDependencyLocks(suiWorkDir);
+    const cargoLock = path.join(suiWorkDir, "Cargo.lock");
+    if (frozenLock) {
+      await fs.writeFile(cargoLock, frozenLock.bytes);
+    } else {
+      await refreshPatchedFastcryptoLocks(suiWorkDir);
+      await refreshPinnedDependencyLocks(suiWorkDir);
+    }
 
     const wasmBindgenVersion = await readCargoLockPackageVersion(
-      path.join(suiWorkDir, "Cargo.lock"),
+      cargoLock,
       "wasm-bindgen"
     );
     await ensureWasmBindgenCli(localBinDir, wasmBindgenVersion);
@@ -1543,6 +1668,7 @@ panic = "abort"
     const resolvedCommit = await resolveSuiSourceCommit(suiBuildConfig);
     await writePatchState(context, {
       resolvedCommit,
+      frozenLockSha256: frozenLock?.digest,
       appliedPatchGroups: [
         "sui-move-wasm overlay",
         "workspace cargo patches",

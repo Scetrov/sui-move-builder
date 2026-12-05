@@ -1,0 +1,45 @@
+rule_files:
+  - canary.rules.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'sui_canary_last_discovery_timestamp_seconds{lane="mainnet"}'
+        values: "0+0x360"
+      - series: 'sui_canary_last_discovery_timestamp_seconds{lane="devnet"}'
+        values: "0+60x360"
+      - series: 'sui_canary_pending_handoff_timestamp_seconds{lane="mainnet"}'
+        values: "0+0x360"
+      - series: 'sui_canary_publication_blocked{lane="testnet"}'
+        values: "1+0x360"
+    alert_rule_test:
+      - eval_time: 5h59m
+        alertname: SuiCanaryDiscoveryStale
+        exp_alerts:
+          - exp_labels: { lane: testnet, severity: warning }
+            exp_annotations:
+              summary: Sui testnet release discovery is stale or missing
+      - eval_time: 6h
+        alertname: SuiCanaryDiscoveryStale
+        exp_alerts:
+          - exp_labels: { lane: mainnet, severity: warning }
+            exp_annotations:
+              summary: Sui mainnet release discovery is stale or missing
+          - exp_labels: { lane: testnet, severity: warning }
+            exp_annotations:
+              summary: Sui testnet release discovery is stale or missing
+      - eval_time: 5h59m
+        alertname: SuiCanaryHandoffStale
+        exp_alerts: []
+      - eval_time: 6h
+        alertname: SuiCanaryHandoffStale
+        exp_alerts:
+          - exp_labels: { lane: mainnet, severity: warning }
+            exp_annotations:
+              summary: Sui mainnet signed handoff has no terminal hosted result
+      - eval_time: 6h
+        alertname: SuiCanaryPublicationBlocked
+        exp_alerts:
+          - exp_labels: { lane: testnet, severity: warning }
+            exp_annotations:
+              summary: Sui testnet publication is blocked

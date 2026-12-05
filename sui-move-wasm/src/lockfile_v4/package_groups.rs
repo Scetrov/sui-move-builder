@@ -288,7 +288,7 @@ pub(crate) fn package_groups_from_validated_with_orders(
         let prefix = format!("dependencies/{}", package.id);
         let files = compiler_files(
             &input_package.files,
-            &input.environment,
+            &package.use_environment,
             Some(prefix.as_str()),
         );
 
@@ -305,6 +305,7 @@ pub(crate) fn package_groups_from_validated_with_orders(
         };
 
         let group = LockfileV4PackageGroup {
+            use_environment: package.use_environment.clone(),
             name: package.id.clone(),
             display_name: package
                 .manifest
@@ -315,6 +316,9 @@ pub(crate) fn package_groups_from_validated_with_orders(
             edition: package.manifest.edition.clone(),
             address_mapping,
             published_id_for_output: package_output_id(&package.id, &package.manifest),
+            // Like PackageDependencies::new, derive the modern policy from the
+            // selected environment's publication, not the compiler address.
+            unpublished: !package.manifest.is_legacy && package.manifest.published_at.is_none(),
             source: package.source.clone(),
             manifest_deps: manifest_dep_names(&package.manifest),
             manifest: LockfileV4PackageGroupManifest {

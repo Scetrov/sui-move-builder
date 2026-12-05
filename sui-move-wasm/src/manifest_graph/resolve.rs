@@ -37,6 +37,7 @@ fn resolve_package_groups_impl(
         input.root.clone(),
         "root",
         true,
+        &environment,
         &input,
         &known_by_source,
         &mut source_to_id,
@@ -97,6 +98,7 @@ fn resolve_package_groups_impl(
             ))
         })?;
         validate_packages.push(LockfileV4ValidatePackage {
+            use_environment: Some(node.use_environment.clone()),
             id: node.id.clone(),
             source: node.source.clone(),
             deps: node.dep_alias_to_package_name.clone(),
@@ -104,6 +106,7 @@ fn resolve_package_groups_impl(
             files: node.files.clone(),
         });
         validated_packages.push(LockfileV4ValidatedPackage {
+            use_environment: node.use_environment.clone(),
             id: node.id.clone(),
             source: node.source.clone(),
             manifest: node.manifest.clone(),

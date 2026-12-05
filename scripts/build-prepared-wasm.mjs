@@ -6,6 +6,10 @@ import {
   assertPreparedWorkspace,
   createWasmBuildContext,
 } from "./wasm/context.mjs";
+import {
+  assertEffectiveCargoLock,
+  readFrozenCargoLock,
+} from "./wasm/frozen-lock.mjs";
 
 const VALID_PROFILES = new Set(["lite", "full", "verification", "all"]);
 
@@ -238,7 +242,16 @@ async function main() {
   try {
     const context = createWasmBuildContext();
     const profileName = parseProfileArgs(context.restArgs);
-    await assertPreparedWorkspace(context);
+    const prepared = await assertPreparedWorkspace(context);
+    const frozenLock = await readFrozenCargoLock();
+    if (prepared.frozenLockSha256 !== frozenLock?.digest) {
+      throw new Error(
+        "Prepared frozen Cargo lock mode differs from build inputs"
+      );
+    }
+    const cargoLock = path.join(context.suiWorkDir, "Cargo.lock");
+    if (frozenLock)
+      await assertEffectiveCargoLock(cargoLock, frozenLock.digest);
 
     const crateDir = path.join(context.suiWorkDir, "crates", "sui-move-wasm");
     const profiles = selectProfiles(profileName, context.distDir);
@@ -303,6 +316,7 @@ async function main() {
         "--target",
         "wasm32-unknown-unknown",
       ];
+      if (frozenLock) buildArgs.push("--locked");
       if (process.env.SUI_WASM_STRICT_OFFLINE === "1") {
         buildArgs.push("--offline");
       }
@@ -317,6 +331,8 @@ async function main() {
         throw new Error(`No build environment configured for ${profile.name}`);
       }
       await run("cargo", cargoArgs(buildArgs), { cwd: crateDir, env });
+      if (frozenLock)
+        await assertEffectiveCargoLock(cargoLock, frozenLock.digest);
 
       console.log(`Linking '${profile.name}' with wasm-bindgen...`);
       const wasmArtifact = path.join(
