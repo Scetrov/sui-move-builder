@@ -1,0 +1,37 @@
+name: Sui runner disk probe
+
+on:
+  push:
+    branches: [ops/sui-26.04-disk-probe]
+    paths: [.github/workflows/sui-runner-disk-probe.yml]
+
+permissions: {}
+
+jobs:
+  disk:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    env:
+      IMAGE: ghcr.io/scetrov/sui-move-builder-maintenance@sha256:38212217c50e4730e95c27cd36a4bb935ab6d920b46e108066aadc8d4c0386b1
+    steps:
+      - name: Measure disk and verify the pinned image
+        shell: bash
+        run: |
+          set -euo pipefail
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/anonymous-auth.json"
+          printf '{"auths":{}}\n' > "$REGISTRY_AUTH_FILE"
+          podman --version
+          graph_root=$(podman info --format '{{.Store.GraphRoot}}')
+          measure() {
+            printf '\n%s\n' "$1"
+            df -h "$RUNNER_TEMP" "$graph_root"
+            df -B1 --output=avail "$RUNNER_TEMP" | tail -1
+          }
+          measure 'Before image pull'
+          podman pull --platform linux/amd64 "$IMAGE"
+          measure 'After image pull'
+          podman run --pull=never --rm --network=none \
+            --userns=keep-id:uid=1000,gid=1000 --memory=12g --cpus=4 \
+            --pids-limit=256 --cap-drop=ALL --security-opt=no-new-privileges \
+            "$IMAGE" bash -ec 'node --version; rustc --version; sui --version'
+          measure 'After container smoke test'
