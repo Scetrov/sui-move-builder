@@ -1,0 +1,72 @@
+name: Sui hosted replay probe
+
+on:
+  push:
+    branches: [ops/sui-26.04-full-replay]
+    paths: [.github/workflows/sui-hosted-replay-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CANDIDATE: b05b7ac7665fbe0384186c66fb5e99b0d1232e48
+      APPROVED_MANIFEST_SHA256: d4ca4a56ccc5cbf9f2a62d87e9fbb919520a8777d772f4097ba3518203d0eb74
+      EXPECTED_PACK_CONTENT: 03b6eaf2c1b16b3deb4fc5c16c7dcd010640d0e6a88fb54555f307ae15d68132
+      IMAGE: ghcr.io/scetrov/sui-move-builder-maintenance@sha256:38212217c50e4730e95c27cd36a4bb935ab6d920b46e108066aadc8d4c0386b1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run credentialless frozen replay and compare pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/anonymous-auth.json"
+          printf '{"auths":{}}\n' > "$REGISTRY_AUTH_FILE"
+          podman pull --platform linux/amd64 "$IMAGE"
+          df -h "$RUNNER_TEMP"
+          available=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)
+          (( available >= 20 * 1024 * 1024 * 1024 ))
+          export REPLAY=$(mktemp -d "$RUNNER_TEMP/sui-replay.XXXXXX")
+          git show "$CANDIDATE:maintenance-inputs/manifest.json" > "$REPLAY/expected.json"
+          printf '%s  %s\n' "$APPROVED_MANIFEST_SHA256" "$REPLAY/expected.json" | sha256sum -c -
+          bash scripts/maintenance/fetch-testnet-fixtures.sh "$REPLAY/fixtures/testnet"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import path from 'node:path';
+          import {createReviewedValidator} from './scripts/maintenance/reviewed-runner.mjs';
+          import {inspectPackageArchive} from './scripts/maintenance/pack-evidence.mjs';
+          const {REPLAY, CANDIDATE, APPROVED_MANIFEST_SHA256, EXPECTED_PACK_CONTENT, IMAGE} = process.env;
+          const expected = JSON.parse(await readFile(path.join(REPLAY, 'expected.json'), 'utf8'));
+          assert.equal(expected.image, IMAGE);
+          const {lane, sui, cli} = expected;
+          const validate = createReviewedValidator({
+            repo: process.cwd(),
+            stateDirectory: REPLAY,
+            reviewed: {recipes: [{expected, candidate: CANDIDATE}]},
+            artifactDirectory: path.join(REPLAY, 'pack'),
+          });
+          const result = await validate(
+            {lane, ...sui, cli: {...cli, size: 1146261675}},
+            {inputKey: APPROVED_MANIFEST_SHA256},
+          );
+          if (result.evidence) {
+            const log = (await readFile(path.join(REPLAY, result.evidence), 'utf8')).trimEnd().split('\n');
+            console.log(log.slice(-100).join('\n'));
+          }
+          assert.equal(result.status, 'green', JSON.stringify(result));
+          const pack = await inspectPackageArchive(result.archive, {
+            name: '@scetrov/sui-move-builder',
+            version: expected.packageVersion,
+            verifierRoutes: ['dist/verification/v6/classic', 'dist/verification/v6/v7source-2024'],
+          });
+          assert.equal(pack.contentSha256, EXPECTED_PACK_CONTENT, 'Hosted shipped-file digests differ');
+          console.log(`${pack.files.length} shipped files match: ${pack.contentSha256}`);
+          NODE
+          df -h "$RUNNER_TEMP"
