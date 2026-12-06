@@ -23,6 +23,7 @@ export function canaryMetrics(ledger) {
     "# TYPE sui_canary_last_attempt_timestamp_seconds gauge",
     "# TYPE sui_canary_publication_blocked gauge",
     "# TYPE sui_canary_lane_info gauge",
+    "# TYPE sui_canary_prerelease_info gauge",
   ];
   for (const lane of lanes) {
     const state = ledger.lanes[lane] ?? {};
@@ -36,6 +37,18 @@ export function canaryMetrics(ledger) {
     if (Number.isFinite(attempted)) {
       lines.push(
         `sui_canary_last_attempt_timestamp_seconds${labels({ lane })} ${attempted}`
+      );
+    }
+    const prerelease = state.lastPrereleaseAttempt;
+    if (prerelease) {
+      lines.push(
+        `sui_canary_prerelease_info${labels({
+          lane,
+          attempted: prerelease.tag,
+          stage: prerelease.stage,
+          outcome: prerelease.status,
+          validated: state.lastPrereleaseValidated?.tag,
+        })} 1`
       );
     }
     const publication = state.publication;

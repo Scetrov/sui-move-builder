@@ -1,6 +1,6 @@
 # Handoff: automate-sui-network-maintenance
 
-_Updated: 2026-12-05 23:51 UTC · Task progress: 7/15 · State: All observed lane heads pass frozen validation; protected handoff and Habiki candidate acceptance are open._
+PR #1 covers local and CI verification. Deployment, live signed-tag handoff, and npm publication are outside the acceptance criteria for this phase. See [tasks](tasks.md) for verification status.
 
 ## Current position
 
@@ -18,10 +18,10 @@ Habiki runs the discovery-only NixOS timer from checkpoint `998886e`. On-demand 
 - Mainnet/devnet CLI metadata, GitHub ruleset readbacks, run results, and archives are under `.sui-build/fork-rulesets/`. Fixed-lane tests, Prometheus rule tests, NixOS evaluation, strict OpenSpec validation and the disposable signed-tag suite passed. The local negative fixtures and live ruleset readbacks do not prove App credential isolation or a protected hosted trigger.
 - Frontier Flow at `a4e75fa` passed its real-WASM fixtures, typecheck and Vite build from a disposable checkout after pinning its trial artifact's digest. Builder Programme at `1c8183d` has no committed integrated offline worker to run. Neither trial certifies an Actions-produced archive.
 
-## Next actions
+## Deferred rollout checks
 
-1. Install the fork-scoped GitHub App and isolate the dedicated signer. Grant the App a bypass only on the tag creation ruleset, never the immutable tag ruleset or `main`, and exercise denied ref updates with the scoped App. Review PR #1 before merging. Configure approved lane inputs and run the protected handoff with npm authority disabled; verify exact tag binding, packed-file equality, and missing/mismatched evidence rejection.
-2. Back up and verify Habiki's ledger and qualify a resource-bounded scheduled no-write candidate on an approved profile that preserves the host's existing services. Record runtime, peak disk, and Grafana evidence, including dropped handoff and alert delivery.
-3. Verify npm ownership/bootstrap and trusted-publisher permissions for `npm publish` and `npm dist-tag` before enabling registry writes. Keep rollback and interrupted-promotion checks open until exercised. Verify both consumers with the final hosted archive, including a concrete Builder Programme offline worker revision.
+- Verify the fork-scoped GitHub App cannot update protected refs or replace an immutable tag, isolate signing and App credentials, and exercise the protected handoff without npm authority. Verify exact tag binding, packed-file equality, and rejection of missing or mismatched evidence.
+- Qualify a resource-bounded scheduled build on Habiki without disrupting existing services. Verify ledger backup, external freshness and handoff alerts, and Grafana evidence.
+- Verify npm ownership and trusted-publisher permissions before any registry write. Exercise rollback and interrupted promotion, and verify both consumers with the final hosted archive, including a concrete Builder Programme offline worker revision.
 
-See [builder operations](../../../scripts/maintenance/OPERATIONS.md) and `~/source/nixos/docs/sui-maintenance.md` for deployment and recovery.
+See [builder operations](../../../../scripts/maintenance/OPERATIONS.md) and `~/source/nixos/docs/sui-maintenance.md` for deployment and recovery.

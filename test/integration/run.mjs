@@ -201,6 +201,15 @@ function runBrowser(args) {
   runNode(["test/integration/browser_smoke.mjs", "full"]);
 }
 
+const maintenancePolicyCases = [
+  "maintenance-candidate-policy",
+  "maintenance-discovery",
+  "maintenance-canary",
+  "maintenance-observability",
+  "maintenance-handoff",
+  "maintenance-git-handoff",
+];
+
 const [command = "default", ...args] = process.argv.slice(2);
 
 if (command === "default") {
@@ -208,6 +217,8 @@ if (command === "default") {
   runParity([]);
 } else if (command === "semantic") {
   runSemantic();
+} else if (command === "maintenance-policy") {
+  for (const name of maintenancePolicyCases) runCase(name);
 } else if (command === "parity") {
   runParity(args);
 } else if (command === "audit") {

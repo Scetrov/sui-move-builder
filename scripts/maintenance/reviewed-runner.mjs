@@ -6,9 +6,11 @@ import path from "node:path";
 import {
   assertReviewedBase,
   assertReviewedInputs,
+  comparePackageVersions,
   verifyGitCandidate,
 } from "./candidate-policy.mjs";
 import { acquireOfficialCli } from "./discovery.mjs";
+import { runTrustedGit } from "./trusted-git.mjs";
 
 const fullCommit = /^[0-9a-f]{40}$/;
 export async function loadReviewedRecipes(stateDirectory) {
@@ -49,6 +51,29 @@ function execute(command, args, options) {
   return result.stdout;
 }
 
+export function selectReviewedRecipe(recipes, release) {
+  const [newest, next] = recipes
+    .filter(
+      ({ expected }) =>
+        expected.lane === release.lane &&
+        expected.sui.tag === release.tag &&
+        expected.sui.commit === release.commit &&
+        expected.cli.sha256 === release.cli.sha256
+    )
+    .sort((a, b) =>
+      comparePackageVersions(
+        b.expected.packageVersion,
+        a.expected.packageVersion
+      )
+    );
+  if (
+    !newest ||
+    newest.expected.packageVersion === next?.expected.packageVersion
+  )
+    return undefined;
+  return newest;
+}
+
 // The timer may run in shadow mode without any approved candidate. Deployment
 // authorizes recipes explicitly; this process never signs or publishes a build.
 export function createReviewedValidator({
@@ -59,21 +84,15 @@ export function createReviewedValidator({
 }) {
   return async (release, { inputKey }) => {
     assert.match(inputKey, /^[0-9a-f]{64}$/);
-    const recipes = reviewed.recipes.filter(
-      ({ expected }) =>
-        expected.lane === release.lane &&
-        expected.sui.tag === release.tag &&
-        expected.sui.commit === release.commit &&
-        expected.cli.sha256 === release.cli.sha256
-    );
-    if (recipes.length !== 1) {
+    const recipe = selectReviewedRecipe(reviewed.recipes, release);
+    if (!recipe) {
       return {
         status: "blocked",
         stage: "reviewed-recipe",
         reason: "No unique reviewed candidate for this release identity",
       };
     }
-    const [{ expected, candidate }] = recipes;
+    const { expected, candidate } = recipe;
     try {
       verifyGitCandidate(repo, candidate, expected);
     } catch (error) {
@@ -95,15 +114,16 @@ export function createReviewedValidator({
       stage = "checkout";
       const checkout = path.join(scratch, "checkout");
       await fs.mkdir(checkout, { mode: 0o700 });
-      const archive = execute(
-        "git",
-        ["-C", repo, "archive", "--format=tar", candidate],
-        { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 }
+      const archive = runTrustedGit(
+        repo,
+        ["archive", "--format=tar", candidate],
+        { maxBuffer: 64 * 1024 * 1024 }
       );
+      assert.equal(archive.status, 0, "Unable to export verified candidate");
       execute(
         "tar",
         ["-x", "--no-same-owner", "--no-same-permissions", "-C", checkout],
-        { input: archive, timeout: 30_000 }
+        { input: archive.stdout, timeout: 30_000 }
       );
       const trusted = path.join(scratch, "expected.json");
       await fs.writeFile(trusted, JSON.stringify(expected), {

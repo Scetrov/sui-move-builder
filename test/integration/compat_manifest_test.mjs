@@ -127,6 +127,10 @@ const upstreamRangeproofs = path.join(sourceRoot, rangeproofsPath);
 const upstreamFastcryptoRev = process.env.SUI_WASM_FASTCRYPTO_REV;
 if (upstreamFastcryptoRev) {
   assert.match(upstreamFastcryptoRev, /^[0-9a-f]{40}$/);
+  assert.ok(
+    manifest.modernCompilerCommits.includes(context.suiVersion.commit),
+    "Upstream Fastcrypto mode needs an explicitly reviewed Sui commit"
+  );
   const prepared = await assertPreparedWorkspace(context);
   assert.equal(prepared.sui.resolvedCommit, context.suiVersion.commit);
   const vendor = path.join(context.generatedVendorDir, "fastcrypto");

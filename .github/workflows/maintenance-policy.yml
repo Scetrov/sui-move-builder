@@ -1,0 +1,25 @@
+name: Maintenance policy checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck && npm run lint && npm run format:check
+      - run: npm run test:maintenance:policy
+      - name: Check documentation and verifier metadata
+        run: |
+          node test/integration/run.mjs cli-pipeline-table
+          node test/integration/run.mjs doc-freshness
+          node test/integration/run.mjs security-doc
+          npm run verify:bytecode-verifiers

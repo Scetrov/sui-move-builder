@@ -207,6 +207,8 @@ Runtime code must not add filesystem package-root discovery, git-cache assumptio
 
 ## 7) Testing
 
+The active compatibility manifest lists the exact upstream commits that use the newer WASM protocol reachability, Move stdlib host-dependency, unit-runner clock, and Fastcrypto treatment. Sui [devnet v1.85.0](https://github.com/MystenLabs/sui/tree/bcea4aef9cda79054105a507ec6e9d9d28352ebf) and [v1.85.2](https://github.com/MystenLabs/sui/tree/e36218779b8cae73cd5cd3bb07d7eef899385fa1) have identical relevant protocol-config, stdlib, runner, and rangeproof native sources and pin the same Fastcrypto revision. In upstream Fastcrypto mode, `compat-manifest` verifies that the rangeproof native remains unchanged and the vendor revision matches; the frozen lane gate compares the matching CLI’s compiled package and root tests.
+
 - **CLI**: `sui move test` compiles in test mode and runs the unit test runner.
 - **Here (WASM/Rust)**:
   - **Compilation**: `test_impl` in `sui-move-wasm/src/lib.rs` is available only in the full artifact. It includes test-mode sources for root and dependency packages and sets `Flags::testing()` internally.

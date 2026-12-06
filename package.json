@@ -84,6 +84,7 @@
     "dev:browser-parity": "node test/browser-parity-server.mjs",
     "test": "node test/integration/run.mjs default",
     "test:parity": "node test/integration/run.mjs parity",
+    "test:maintenance:policy": "node test/integration/run.mjs maintenance-policy",
     "test:maintenance:mainnet": "node test/integration/run.mjs maintenance-mainnet-parity",
     "test:maintenance:testnet": "node test/integration/run.mjs maintenance-testnet-parity",
     "test:maintenance:devnet": "node test/integration/run.mjs maintenance-devnet-parity",

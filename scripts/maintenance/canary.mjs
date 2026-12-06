@@ -31,7 +31,11 @@ function keepRecentInputs(state, keep) {
     state.attempts[b].startedAt.localeCompare(state.attempts[a].startedAt)
   );
   for (const key of keys.slice(maxInputsPerLane)) {
-    if (key !== keep && key !== state.lastValidated?.inputKey)
+    if (
+      key !== keep &&
+      key !== state.lastValidated?.inputKey &&
+      key !== state.lastPrereleaseValidated?.inputKey
+    )
       delete state.attempts[key];
   }
 }
@@ -119,7 +123,9 @@ export async function runCanary({
         stage: "validation",
         status: "running",
       };
-      state.attempts[key] = state.lastAttempt = attempt;
+      const prerelease = lane !== "devnet" && release.prerelease === true;
+      state.attempts[key] = attempt;
+      state[prerelease ? "lastPrereleaseAttempt" : "lastAttempt"] = attempt;
       keepRecentInputs(state, key);
       await save();
       let outcome;
@@ -146,7 +152,9 @@ export async function runCanary({
           : {}),
         ...(outcome.evidence ? { evidence: outcome.evidence } : {}),
       });
-      if (attempt.status === "green") state.lastValidated = attempt;
+      if (attempt.status === "green")
+        state[prerelease ? "lastPrereleaseValidated" : "lastValidated"] =
+          attempt;
       await save();
     }
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { bytecodeVersionRouteCandidates } from "../verification/bytecode-verifier-manifest.mjs";
+import { runTrustedGit } from "./trusted-git.mjs";
 
 export const candidateManifestPath = "maintenance-inputs/manifest.json";
 export const currentLock = "maintenance-inputs/cargo/current.lock";
@@ -12,6 +12,16 @@ const exactVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export function digest(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function comparePackageVersions(left, right) {
+  assert.match(left, exactVersion);
+  assert.match(right, exactVersion);
+  const rightParts = right.split(".").map(BigInt);
+  for (const [i, part] of left.split(".").map(BigInt).entries()) {
+    if (part !== rightParts[i]) return part > rightParts[i] ? 1 : -1;
+  }
+  return 0;
 }
 
 function canonicalJson(bytes, label) {
@@ -77,10 +87,20 @@ export function assertReviewedBase(baseCommit, lane, baseCommits) {
     baseCommits && Object.hasOwn(baseCommits, lane),
     `No reviewed base for ${lane}`
   );
-  assert.match(baseCommits[lane], fullCommit);
-  assert.equal(
-    baseCommit,
-    baseCommits[lane],
+  const bases = Array.isArray(baseCommits[lane])
+    ? baseCommits[lane]
+    : [baseCommits[lane]];
+  assert.ok(
+    bases.length > 0 &&
+      bases.length <= 24 &&
+      bases.every(
+        (base) => typeof base === "string" && fullCommit.test(base)
+      ) &&
+      new Set(bases).size === bases.length,
+    `Invalid reviewed bases for ${lane}`
+  );
+  assert.ok(
+    bases.includes(baseCommit),
     "Candidate is outside the reviewed recipe"
   );
 }
@@ -112,8 +132,17 @@ export function verifyCandidateChanges({
   readCandidate,
 }) {
   assertReviewedInputs(expected);
+  const pin = canonicalJson(readBase("sui-version.json"), "base Sui pin");
+  const selectedPin = { ...pin, ...expected.sui };
+  if (expected.lane !== "devnet") {
+    assert.deepEqual(
+      selectedPin,
+      pin,
+      "Public lane Sui pin must match the reviewed base"
+    );
+  }
   const allowed = new Set([
-    "sui-version.json",
+    ...(expected.lane === "devnet" ? ["sui-version.json"] : []),
     "package.json",
     "package-lock.json",
     candidateManifestPath,
@@ -128,10 +157,9 @@ export function verifyCandidateChanges({
     expected,
     "Candidate manifest must match independently reviewed inputs"
   );
-  const pin = canonicalJson(readBase("sui-version.json"), "base Sui pin");
   assert.deepEqual(
     canonicalJson(readCandidate("sui-version.json"), "candidate Sui pin"),
-    { ...pin, ...expected.sui },
+    selectedPin,
     "Unauthorized Sui pin fields"
   );
   const basePackage = canonicalJson(
@@ -173,8 +201,11 @@ export function verifyCandidateChanges({
 export function verifyGitCandidate(repo, candidate, expected) {
   assertReviewedInputs(expected);
   assert.match(candidate, fullCommit);
-  const git = (args) =>
-    execFileSync("git", ["-C", repo, ...args], { maxBuffer: 32 * 1024 * 1024 });
+  const git = (args) => {
+    const result = runTrustedGit(repo, args);
+    assert.equal(result.status, 0, `Git candidate ${args[0]} failed`);
+    return result.stdout;
+  };
   const base = expected.baseCommit;
   for (const commit of [base, candidate]) {
     assert.equal(git(["cat-file", "-t", commit]).toString().trim(), "commit");

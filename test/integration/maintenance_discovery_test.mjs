@@ -8,6 +8,7 @@ import {
   acquireOfficialCli,
   assertOfficialCliIdentity,
   listOfficialReleases,
+  resolveOfficialRelease,
   selectOfficialReleases,
 } from "../../scripts/maintenance/discovery.mjs";
 
@@ -137,6 +138,43 @@ await assert.rejects(
   /HTTP 429/
 );
 
+const requests = [];
+const exact = {
+  fetchImpl: async (request, options) => {
+    requests.push({
+      request,
+      authorization: options.headers.authorization,
+      redirect: options.redirect,
+    });
+    return globalThis.Response.json(records[1]);
+  },
+  getTags: () => tags,
+  token: "synthetic-read-token",
+};
+assert.deepEqual(
+  await resolveOfficialRelease("mainnet-v1.10.0", commit("1"), exact),
+  selected.mainnet.validation[0]
+);
+assert.deepEqual(requests, [
+  {
+    request:
+      "https://api.github.com/repos/MystenLabs/sui/releases/tags/mainnet-v1.10.0",
+    authorization: "Bearer synthetic-read-token",
+    redirect: "error",
+  },
+]);
+await assert.rejects(
+  resolveOfficialRelease("mainnet-v1.10.0", commit("b"), exact),
+  /Release identity no longer matches/
+);
+await assert.rejects(
+  resolveOfficialRelease("mainnet-v1.10.0", commit("1"), {
+    ...exact,
+    fetchImpl: async () => globalThis.Response.json(records[0]),
+  }),
+  /Official release response does not match/
+);
+
 const tmp = await fs.mkdtemp(path.join(tmpdir(), "sui-cli-discovery-"));
 try {
   const mockCli = path.join(tmp, "sui");
@@ -179,6 +217,32 @@ try {
       .length,
     1
   );
+
+  await fs.copyFile(mockCli, path.join(tmp, "prefix sui"));
+  for (const member of ["sui", "prefix sui"]) {
+    execFileSync("tar", ["-czf", archive, "-C", tmp, member]);
+    const contents = await fs.readFile(archive);
+    const candidate = {
+      ...pinned,
+      cli: {
+        ...pinned.cli,
+        size: contents.length,
+        sha256: createHash("sha256").update(contents).digest("hex"),
+      },
+    };
+    const download = () => Promise.resolve(new globalThis.Response(contents));
+    if (member === "sui") {
+      assert.equal(
+        (await acquireOfficialCli(candidate, tmp, download)).version,
+        verified.version
+      );
+    } else {
+      await assert.rejects(
+        acquireOfficialCli(candidate, tmp, download),
+        /one regular root sui entry/
+      );
+    }
+  }
 } finally {
   await fs.rm(tmp, { recursive: true, force: true });
 }

@@ -261,10 +261,12 @@ async function main() {
     const fcCommit =
       process.env.SUI_WASM_FASTCRYPTO_REV ||
       buildConfig.versions.fastcrypto.rev;
-    const testnetProbe =
-      context.suiVersion.commit === "e36218779b8cae73cd5cd3bb07d7eef899385fa1";
+    const modernCompilerCompat = compatManifest.modernCompilerCommits.includes(
+      context.suiVersion.commit
+    );
     const useUpstreamFastcrypto =
-      testnetProbe && fcCommit === "a58b2984d6ac827b40c48fc0f2478a46569b5b17";
+      modernCompilerCompat &&
+      fcCommit === "a58b2984d6ac827b40c48fc0f2478a46569b5b17";
     // Preserve the selected release's real zkLogin dependency chain.
     const upstreamCryptoCrates = new Set([
       "fastcrypto-zkp",
@@ -282,10 +284,12 @@ async function main() {
     await ensureSuiSourceCheckout(suiBuildConfig);
     await prepareSuiWorktree(suiBuildConfig);
 
-    if (testnetProbe) {
+    if (modernCompilerCompat) {
       const reachabilityPatch = filePatches.protocolConfigReachabilityWasm;
       if (!reachabilityPatch) {
-        throw new Error("Missing testnet protocol config reachability overlay");
+        throw new Error(
+          "Missing modern Sui protocol config reachability overlay"
+        );
       }
       const protocolDir = path.join(
         suiWorkDir,
@@ -396,7 +400,7 @@ async function main() {
     console.log("Patching Cargo.toml paths...");
     const cargoTomlPath = path.join(crateDir, "Cargo.toml");
     let cargoContent = await fs.readFile(cargoTomlPath, "utf8");
-    if (testnetProbe) {
+    if (modernCompilerCompat) {
       // Full links instant through parking_lot. Select its wasm-bindgen clock
       // rather than leaving an unresolved raw `now` symbol at link time.
       cargoContent = cargoContent
@@ -1250,7 +1254,7 @@ panic = "abort"
         `Missing move-unit-test runner patch compatSource: ${patchedRunnerStub}`
       );
     }
-    if (testnetProbe) {
+    if (modernCompilerCompat) {
       // Retain the pinned constructor and VMConfig::new_for_test setup. The
       // WASM runner has no host clock; preserve the deterministic timing policy.
       const runner = await fs.readFile(moveUnitTestRunner, "utf8");

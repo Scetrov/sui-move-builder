@@ -1,5 +1,9 @@
 {
   "schemaVersion": 1,
+  "modernCompilerCommits": [
+    "e36218779b8cae73cd5cd3bb07d7eef899385fa1",
+    "bcea4aef9cda79054105a507ec6e9d9d28352ebf"
+  ],
   "stubTemplates": {
     "rustix": "rustix",
     "getrandom": "getrandom",

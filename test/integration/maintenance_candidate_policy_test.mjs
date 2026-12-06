@@ -14,7 +14,10 @@ import {
   assertReviewedFixtures,
   captureFixtureHashes,
 } from "../../scripts/maintenance/fixture-evidence.mjs";
-import { loadReviewedRecipes } from "../../scripts/maintenance/reviewed-runner.mjs";
+import {
+  loadReviewedRecipes,
+  selectReviewedRecipe,
+} from "../../scripts/maintenance/reviewed-runner.mjs";
 import {
   assertEffectiveCargoLock,
   readFrozenCargoLock,
@@ -40,7 +43,7 @@ const npmLock = {
 const base = new Map([
   [
     "sui-version.json",
-    json({ version: "1.71.0", tag: "mainnet-v1.71.0", commit: "b".repeat(40) }),
+    json({ version: "1.71.1", tag: "mainnet-v1.71.1", commit: "a".repeat(40) }),
   ],
   [
     "package.json",
@@ -85,13 +88,82 @@ function verify(edits = [], extraPaths = [], recipe = expected) {
   const files = new Map([...candidate, ...edits]);
   return verifyCandidateChanges({
     expected: recipe,
-    paths: [...new Set([...files.keys(), ...extraPaths])],
+    paths: [
+      ...new Set([
+        ...[...files]
+          .filter(([file, bytes]) => !base.get(file)?.equals(bytes))
+          .map(([file]) => file),
+        ...extraPaths,
+      ]),
+    ],
     readBase: (file) => base.get(file),
     readCandidate: (file) => files.get(file),
   });
 }
 
 verify();
+const bumped = {
+  ...expected,
+  sui: { version: "1.72.0", tag: "mainnet-v1.72.0", commit: "0".repeat(40) },
+  cli: {
+    ...expected.cli,
+    url: "https://github.com/MystenLabs/sui/releases/download/mainnet-v1.72.0/sui-mainnet-v1.72.0-ubuntu-x86_64.tgz",
+  },
+};
+assert.throws(
+  () =>
+    verify(
+      [
+        [candidateManifestPath, json(bumped)],
+        ["sui-version.json", json(bumped.sui)],
+      ],
+      [],
+      bumped
+    ),
+  /Public lane Sui pin must match the reviewed base/
+);
+const devnetBump = {
+  ...bumped,
+  lane: "devnet",
+  sui: { ...bumped.sui, tag: "devnet-v1.72.0" },
+  cli: { ...bumped.cli, url: bumped.cli.url.replaceAll("mainnet", "devnet") },
+  fixtures: [{ id: "devnet-probe", sha256: "f".repeat(64) }],
+};
+verify(
+  [
+    [candidateManifestPath, json(devnetBump)],
+    ["sui-version.json", json(devnetBump.sui)],
+  ],
+  [],
+  devnetBump
+);
+const release = { lane: expected.lane, ...expected.sui, cli: expected.cli };
+const first = {
+  candidate: "1".repeat(40),
+  expected: { ...expected, packageVersion: "1.0.9" },
+};
+const second = {
+  candidate: "2".repeat(40),
+  expected: {
+    ...expected,
+    baseCommit: "9".repeat(40),
+    packageVersion: "1.0.10",
+  },
+};
+assert.equal(selectReviewedRecipe([first, second], release), second);
+assert.equal(selectReviewedRecipe([second, first], release), second);
+assert.equal(selectReviewedRecipe([first], release), first);
+assert.equal(
+  selectReviewedRecipe(
+    [second, { ...second, candidate: "3".repeat(40) }],
+    release
+  ),
+  undefined
+);
+assert.equal(
+  selectReviewedRecipe([second], { ...release, commit: "4".repeat(40) }),
+  undefined
+);
 const { manifest: verifierManifest } = loadBytecodeVerifierManifest();
 const routedLocks = [
   cargoPath,
@@ -265,7 +337,7 @@ try {
     baseCommits: { mainnet: expected.baseCommit, testnet: testnet.baseCommit },
     recipes: [
       { candidate: "1".repeat(40), expected },
-      { candidate: "2".repeat(40), expected: testnet },
+      { candidate: "3".repeat(40), expected: testnet },
     ],
   };
   const configFile = path.join(root, "reviewed-recipes.json");
@@ -274,7 +346,22 @@ try {
     (await loadReviewedRecipes(root)).recipes,
     recipeConfig.recipes
   );
-  recipeConfig.recipes[1].expected.baseCommit = expected.baseCommit;
+  recipeConfig.baseCommits.mainnet = [
+    expected.baseCommit,
+    second.expected.baseCommit,
+  ];
+  recipeConfig.recipes.push(second);
+  await fs.writeFile(configFile, json(recipeConfig));
+  const { recipes } = await loadReviewedRecipes(root);
+  assert.deepEqual(selectReviewedRecipe(recipes, release), second);
+  assert.deepEqual(
+    selectReviewedRecipe(
+      recipes.filter(({ candidate }) => candidate === first.candidate),
+      release
+    ),
+    recipeConfig.recipes[0]
+  );
+  recipeConfig.recipes[1].expected.baseCommit = second.expected.baseCommit;
   await fs.writeFile(configFile, json(recipeConfig));
   await assert.rejects(
     loadReviewedRecipes(root),

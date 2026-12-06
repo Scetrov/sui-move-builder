@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { runCanary } from "../../scripts/maintenance/canary.mjs";
 import { loadLedger } from "../../scripts/maintenance/ledger.mjs";
+import { canaryMetrics } from "../../scripts/maintenance/metrics.mjs";
 import { lanes } from "../../scripts/maintenance/discovery.mjs";
 
 const result = Object.fromEntries(
@@ -107,10 +108,20 @@ try {
     (await loadLedger(stateDir)).lanes.mainnet.discovery.status,
     "failed"
   );
-  assert.ok(
-    JSON.parse(
-      await fs.readFile(path.join(stateDir, "ledger.backup.json"), "utf8")
-    ).schemaVersion === 1
+  const ledgerFile = path.join(stateDir, "ledger.json");
+  const backupFile = path.join(stateDir, "ledger.backup.json");
+  const backup = await fs.readFile(backupFile);
+  assert.equal(JSON.parse(backup).schemaVersion, 1);
+  // The operator stops writers and preserves the current ledger before recovery.
+  await fs.rename(ledgerFile, path.join(stateDir, "ledger.saved.json"));
+  await assert.rejects(loadLedger(stateDir), /restore the backup/);
+  const restored = path.join(stateDir, "ledger.restore.json");
+  await fs.writeFile(restored, backup, { flag: "wx", mode: 0o600 });
+  await fs.rename(restored, ledgerFile);
+  assert.deepEqual(await loadLedger(stateDir), JSON.parse(backup));
+  assert.equal(
+    (await loadLedger(stateDir)).lanes.mainnet.lastValidated.inputKey,
+    initial.lanes.mainnet.lastValidated.inputKey
   );
 
   failure = false;
@@ -123,6 +134,44 @@ try {
   assert.notEqual(
     revised.lanes.devnet.lastAttempt.inputKey,
     initial.lanes.devnet.lastAttempt.inputKey
+  );
+
+  const stable = result.mainnet.head;
+  const prerelease = {
+    ...stable,
+    tag: "mainnet-v1.2.4",
+    commit: "9".repeat(40),
+    prerelease: true,
+  };
+  const releaseOrder = [];
+  const withPrerelease = await runCanary({
+    stateDir,
+    recipeHash: "c".repeat(64),
+    discover: async () => ({
+      ...result,
+      mainnet: {
+        ...result.mainnet,
+        head: prerelease,
+        releases: [prerelease, stable],
+        validation: [stable, prerelease],
+      },
+    }),
+    validate: async (release) => {
+      if (release.lane === "mainnet") releaseOrder.push(release.tag);
+      return {
+        status: release.prerelease ? "blocked" : "green",
+        stage: "parity",
+      };
+    },
+  });
+  const publicState = withPrerelease.lanes.mainnet;
+  assert.deepEqual(releaseOrder, [stable.tag, prerelease.tag]);
+  assert.equal(publicState.lastAttempt.tag, stable.tag);
+  assert.equal(publicState.lastValidated.tag, stable.tag);
+  assert.equal(publicState.lastPrereleaseAttempt.status, "blocked");
+  assert.match(
+    canaryMetrics(withPrerelease),
+    /sui_canary_prerelease_info\{lane="mainnet".*outcome="blocked"/
   );
 
   // Hold the actual shell entrypoint lock without contacting the network.

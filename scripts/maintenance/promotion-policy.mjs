@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { comparePackageVersions } from "./candidate-policy.mjs";
 import { requirePublisherEvidence } from "./handoff-policy.mjs";
 
 const publicLanes = ["mainnet", "testnet"];
@@ -16,15 +17,6 @@ function channel(lane) {
 function versionTuple(value) {
   assert.match(value, exactVersion);
   return value.split(".").map(BigInt);
-}
-
-function compareVersion(a, b) {
-  const x = versionTuple(a),
-    y = versionTuple(b);
-  for (let i = 0; i < x.length; i++) {
-    if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1;
-  }
-  return 0;
 }
 
 // Call with the across-lane ledger lock held. Persist the reservation before
@@ -52,7 +44,7 @@ export function reserveVersion(
     ...Object.values(ledger.reservations).map(({ version }) => version),
   ];
   const highest = versions.reduce((a, b) =>
-    compareVersion(a, b) >= 0 ? a : b
+    comparePackageVersions(a, b) >= 0 ? a : b
   );
   const [major, minor, patch] = versionTuple(highest);
   const version = `${major}.${minor}.${patch + 1n}`;

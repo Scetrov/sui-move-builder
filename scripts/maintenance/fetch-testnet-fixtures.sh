@@ -10,7 +10,10 @@ cd -- "$1"
 world=e1fc7a717326bc921351b5a0380367208fa8c964
 framework=2a0becb2fcc6989e492981104af67f62f2c9511a
 if [[ ! -d world/.git ]]; then
-  git clone --depth 1 --branch v1.1.23 https://github.com/evefrontier/world-contracts.git world
+  git init world
+  git -C world fetch --depth 1 https://github.com/evefrontier/world-contracts.git "$world"
+  git -C world checkout --detach FETCH_HEAD
+  git -C world update-ref refs/heads/fixture HEAD
 fi
 test "$(git -C world rev-parse HEAD)" = "$world"
 if [[ ! -d framework/.git ]]; then

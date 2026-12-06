@@ -143,7 +143,8 @@ try {
     const build = createReviewedValidator({
       repo,
       stateDirectory,
-      reviewed,
+      // The signed, event-bound commit is the only eligible input here.
+      reviewed: { ...reviewed, recipes },
       artifactDirectory: output,
     });
     const outcome = await build(release, {

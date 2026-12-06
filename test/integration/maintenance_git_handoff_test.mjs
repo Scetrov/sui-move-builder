@@ -9,6 +9,7 @@ import {
   digest,
 } from "../../scripts/maintenance/candidate-policy.mjs";
 import { compatibilityTag } from "../../scripts/maintenance/handoff-policy.mjs";
+import { runTrustedGit } from "../../scripts/maintenance/trusted-git.mjs";
 import { verifyGitHandoff } from "../../scripts/maintenance/verify-git-handoff.mjs";
 
 const scratch = await fs.mkdtemp(path.join(tmpdir(), "sui-handoff-git-"));
@@ -80,10 +81,10 @@ try {
   const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
   const writeJson = (file, value) =>
     fs.writeFile(path.join(repo, file), json(value));
-  const oldPin = {
-    version: "1.71.0",
-    tag: "mainnet-v1.71.0",
-    commit: "a".repeat(40),
+  const sui = {
+    version: "1.71.1",
+    tag: "mainnet-v1.71.1",
+    commit: "b".repeat(40),
   };
   const oldPackage = {
     name: "@fixture/builder",
@@ -98,15 +99,10 @@ try {
   };
   await writeJson("package.json", oldPackage);
   await writeJson("package-lock.json", npmLock);
-  await writeJson("sui-version.json", oldPin);
+  await writeJson("sui-version.json", sui);
   git("add", ".");
   git("commit", "-S", "-qm", "test: reviewed fixture source");
   const baseCommit = git("rev-parse", "HEAD");
-  const sui = {
-    version: "1.71.1",
-    tag: "mainnet-v1.71.1",
-    commit: "b".repeat(40),
-  };
   const packageVersion = "1.0.1";
   npmLock.version = npmLock.packages[""].version = packageVersion;
   const cargo = "version = 4\n";
@@ -134,7 +130,6 @@ try {
   await writeJson(candidateManifestPath, expected);
   await writeJson("package-lock.json", npmLock);
   await writeJson("package.json", { ...oldPackage, version: packageVersion });
-  await writeJson("sui-version.json", sui);
   git("add", ".");
   git("commit", "-S", "-qm", "test: frozen fixture candidate");
   const commit = git("rev-parse", "HEAD");
@@ -182,6 +177,20 @@ try {
     gpg,
     keyring: verifierKeyring,
   };
+  const oldGlobal = process.env.GIT_CONFIG_GLOBAL;
+  const globalFixture = path.join(scratch, "global-fixture");
+  await fs.writeFile(globalFixture, "[fixture]\n\tmarker = untrusted\n");
+  process.env.GIT_CONFIG_GLOBAL = globalFixture;
+  try {
+    assert.equal(
+      runTrustedGit(repo, ["config", "--get", "fixture.marker"]).status,
+      1,
+      "Policy Git must ignore inherited global configuration"
+    );
+  } finally {
+    if (oldGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = oldGlobal;
+  }
   const handoff = verifyGitHandoff(options);
   assert.equal(handoff.tagObject, git("rev-parse", `refs/tags/${tag}`));
   assert.equal(handoff.commit, commit);

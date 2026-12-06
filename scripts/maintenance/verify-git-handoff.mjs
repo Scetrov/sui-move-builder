@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { verifyGitCandidate } from "./candidate-policy.mjs";
 import { assertVerifiedHandoff, compatibilityTag } from "./handoff-policy.mjs";
+import { runTrustedGit } from "./trusted-git.mjs";
 
 const objectId = /^[0-9a-f]{40}$/;
 
@@ -21,37 +21,13 @@ export function verifyGitHandoff({
     path.isAbsolute(gpg) && path.isAbsolute(keyring),
     "Use trusted GPG and keyring paths"
   );
-  const env = {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    GNUPGHOME: keyring,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_NO_REPLACE_OBJECTS: "1",
-    GIT_TERMINAL_PROMPT: "0",
-  };
-  function git(args) {
-    const result = spawnSync(
-      "git",
-      [
-        "-C",
-        repo,
-        "-c",
-        "gpg.format=openpgp",
-        "-c",
-        `gpg.openpgp.program=${gpg}`,
-        ...args,
-      ],
-      {
-        env,
-        encoding: "utf8",
-        timeout: 30_000,
-        maxBuffer: 256 * 1024,
-      }
-    );
-    if (result.error) throw result.error;
-    return result;
-  }
+  const git = (args) =>
+    runTrustedGit(repo, args, {
+      gpg,
+      keyring,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024,
+    });
   const matchingRefs = git([
     "for-each-ref",
     `--points-at=${event.headSha}`,

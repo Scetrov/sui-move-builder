@@ -3,18 +3,12 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
+import { listRegularArchiveMembers } from "./archive-listing.mjs";
 import { digest } from "./candidate-policy.mjs";
 
 const maxArchiveBytes = 128 * 1024 * 1024;
 const safeContentPath = /^package\/[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)*$/;
 const fileNames = ["sui_move_wasm.js", "sui_move_wasm_bg.wasm"];
-
-function tar(archive, args, maxBuffer) {
-  return execFileSync("tar", [...args, archive], {
-    maxBuffer,
-    timeout: 60_000,
-  });
-}
 
 // Never extract a candidate archive over the trusted checkout. Read each
 // regular member by exact name and hash its bytes rather than tar metadata.
@@ -25,16 +19,10 @@ export async function inspectPackageArchive(archivePath, expected) {
     stat.isFile() && stat.size <= maxArchiveBytes,
     "Invalid npm archive size"
   );
-  const listing = tar(
-    archive,
-    ["--numeric-owner", "--quoting-style=escape", "-tvzf"],
-    256 * 1024
-  ).toString("utf8");
   const members = new Set();
-  for (const line of listing.trim().split("\n")) {
-    const member = line.split(/\s+/).at(-1);
+  for (const member of listRegularArchiveMembers(archive)) {
     assert.ok(
-      line.startsWith("-") &&
+      member &&
         safeContentPath.test(member) &&
         !member.split("/").some((part) => part === "." || part === ".."),
       `Invalid packed entry: ${member}`
@@ -52,7 +40,7 @@ export async function inspectPackageArchive(archivePath, expected) {
       `Missing packed file: ${member}`
     );
   const memberBytes = (member) =>
-    execFileSync("tar", ["-xOzf", archive, "--", member], {
+    execFileSync("tar", ["--force-local", "-xOzf", archive, "--", member], {
       maxBuffer: maxArchiveBytes,
       timeout: 60_000,
     });

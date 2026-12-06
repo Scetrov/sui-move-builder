@@ -5,6 +5,7 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { inventorySuiTags } from "../verification/inventory-sui-tags.mjs";
+import { listRegularArchiveMembers } from "./archive-listing.mjs";
 
 export const lanes = ["mainnet", "testnet", "devnet"];
 const apiUrl = "https://api.github.com/repos/MystenLabs/sui/releases";
@@ -172,22 +173,34 @@ export function selectOfficialReleases(tags, releases, previousTags = {}) {
   );
 }
 
-export async function listOfficialReleases(fetchImpl = fetch) {
+async function fetchReleaseJson(url, fetchImpl, token) {
+  const response = await fetchImpl(url, {
+    headers: {
+      accept: "application/vnd.github+json",
+      "x-github-api-version": "2022-11-28",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    redirect: "error",
+    signal: globalThis.AbortSignal.timeout(20_000),
+  });
+  if (!response.ok)
+    throw new Error(
+      `Official release discovery returned HTTP ${response.status}`
+    );
+  return response.json();
+}
+
+export async function listOfficialReleases(
+  fetchImpl = fetch,
+  token = process.env.SUI_MAINTENANCE_RELEASE_READ_TOKEN
+) {
   const records = [];
   for (let page = 1; page <= 20; page++) {
-    const response = await fetchImpl(`${apiUrl}?per_page=100&page=${page}`, {
-      headers: {
-        accept: "application/vnd.github+json",
-        "x-github-api-version": "2022-11-28",
-      },
-      redirect: "error",
-      signal: globalThis.AbortSignal.timeout(20_000),
-    });
-    if (!response.ok)
-      throw new Error(
-        `Official release discovery returned HTTP ${response.status}`
-      );
-    const batch = await response.json();
+    const batch = await fetchReleaseJson(
+      `${apiUrl}?per_page=100&page=${page}`,
+      fetchImpl,
+      token
+    );
     if (
       !Array.isArray(batch) ||
       batch.length > 100 ||
@@ -206,15 +219,27 @@ export async function discoverOfficialReleases(previousTags) {
   return selectOfficialReleases(inventorySuiTags(), releases, previousTags);
 }
 
-export async function resolveOfficialRelease(tag, commit) {
+export async function resolveOfficialRelease(
+  tag,
+  commit,
+  {
+    fetchImpl = fetch,
+    getTags = inventorySuiTags,
+    token = process.env.SUI_MAINTENANCE_RELEASE_READ_TOKEN,
+  } = {}
+) {
   const selected = classify(tag);
   if (!selected || !fullCommit.test(commit))
     throw new Error("Invalid official release identity");
-  const releases = (await listOfficialReleases()).filter(
-    (release) => release.tag_name === tag
+  const record = await fetchReleaseJson(
+    `${apiUrl}/tags/${encodeURIComponent(tag)}`,
+    fetchImpl,
+    token
   );
-  const tags = inventorySuiTags().filter((record) => record.tag === tag);
-  const lane = selectOfficialReleases(tags, releases)[selected.lane];
+  if (record?.tag_name !== tag)
+    throw new Error(`Official release response does not match ${tag}`);
+  const tags = getTags().filter((record) => record.tag === tag);
+  const lane = selectOfficialReleases(tags, [record])[selected.lane];
   const release = lane.validation?.find(
     (entry) => entry.tag === tag && entry.commit === commit
   );
@@ -288,14 +313,25 @@ export async function acquireOfficialCli(
       );
     }
 
+    const members = listRegularArchiveMembers(archive).filter((entry) =>
+      /^(?:\.\/)?sui$/.test(entry ?? "")
+    );
+    if (members.length !== 1)
+      throw new Error(
+        "Expected one regular root sui entry in the official archive"
+      );
     const cli = path.join(scratch, "sui");
     const output = await fs.open(cli, "wx", 0o700);
     try {
-      const unpack = spawnSync("tar", ["-xOzf", archive, "--", "./sui"], {
-        stdio: ["ignore", output.fd, "pipe"],
-        timeout: 60_000,
-        maxBuffer: 8192,
-      });
+      const unpack = spawnSync(
+        "tar",
+        ["--force-local", "-xOzf", archive, "--", members[0]],
+        {
+          stdio: ["ignore", output.fd, "pipe"],
+          timeout: 60_000,
+          maxBuffer: 8192,
+        }
+      );
       if (unpack.error || unpack.status !== 0)
         throw new Error("Cannot extract the official Sui CLI entry");
     } finally {
