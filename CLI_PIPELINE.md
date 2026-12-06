@@ -52,9 +52,9 @@ flowchart TD
 
 | Variant      | Build feature           | Public entrypoint                        | Runtime responsibility                                                                          | Side-effect boundary                                                                                                                         |
 | ------------ | ----------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lite         | `--no-default-features` | `@zktx.io/sui-move-builder`              | Build, publish preparation, upgrade preparation, dependency resolution, version reports         | Uses the lite `dist/lite` WASM artifact and does not expose `testMovePackage` or provenance APIs.                                            |
-| Full         | `testing`               | `@zktx.io/sui-move-builder/full`         | Lite API plus `testMovePackage`                                                                 | Uses the full `dist/full` WASM artifact; unit-test execution is full-only and root-test ownership is checked by integration tests.           |
-| Verification | `verification`          | `@zktx.io/sui-move-builder/verification` | Source provenance rebuild with caller-selected rebuild intent and bytecode/reference comparison | Uses the verification `dist/verification` WASM artifact and returns verification status without transaction, publish, upgrade, or test APIs. |
+| Lite         | `--no-default-features` | `@scetrov/sui-move-builder`              | Build, publish preparation, upgrade preparation, dependency resolution, version reports         | Uses the lite `dist/lite` WASM artifact and does not expose `testMovePackage` or provenance APIs.                                            |
+| Full         | `testing`               | `@scetrov/sui-move-builder/full`         | Lite API plus `testMovePackage`                                                                 | Uses the full `dist/full` WASM artifact; unit-test execution is full-only and root-test ownership is checked by integration tests.           |
+| Verification | `verification`          | `@scetrov/sui-move-builder/verification` | Source provenance rebuild with caller-selected rebuild intent and bytecode/reference comparison | Uses the verification `dist/verification` WASM artifact and returns verification status without transaction, publish, upgrade, or test APIs. |
 
 ## Verification Version Routing
 
@@ -207,6 +207,8 @@ Runtime code must not add filesystem package-root discovery, git-cache assumptio
 
 ## 7) Testing
 
+The active compatibility manifest lists the exact upstream commits that use the newer WASM protocol reachability, Move stdlib host-dependency, unit-runner clock, and Fastcrypto treatment. Sui [devnet v1.85.0](https://github.com/MystenLabs/sui/tree/bcea4aef9cda79054105a507ec6e9d9d28352ebf) and [v1.85.2](https://github.com/MystenLabs/sui/tree/e36218779b8cae73cd5cd3bb07d7eef899385fa1) have identical relevant protocol-config, stdlib, runner, and rangeproof native sources and pin the same Fastcrypto revision. In upstream Fastcrypto mode, `compat-manifest` verifies that the rangeproof native remains unchanged and the vendor revision matches; the frozen lane gate compares the matching CLI’s compiled package and root tests.
+
 - **CLI**: `sui move test` compiles in test mode and runs the unit test runner.
 - **Here (WASM/Rust)**:
   - **Compilation**: `test_impl` in `sui-move-wasm/src/lib.rs` is available only in the full artifact. It includes test-mode sources for root and dependency packages and sets `Flags::testing()` internally.
@@ -225,7 +227,8 @@ Runtime code must not add filesystem package-root discovery, git-cache assumptio
 - Test mode: `node test/integration/run.mjs unit-test-ownership` covers the rule that dependency package tests are compiled but not run as root tests. `node test/integration/run.mjs unit-test-modes` covers user mode propagation to the test compiler path.
 - Source discovery: `node test/integration/run.mjs source-discovery` covers the build rule that `tests/*.move` must not leak into compiler input.
 - Lint setup: `node test/integration/run.mjs compiler-lint` covers accepted `lintFlag` values and invalid value handling.
-- Build options: `node test/integration/run.mjs build-options` covers `withUnpublishedDependencies`, arbitrary `modes`, and intent root address policy.
+- Build options: `node test/integration/run.mjs build-options` covers `withUnpublishedDependencies`, arbitrary `modes`, and intent root address policy. `npm run test:maintenance:testnet` covers selected-environment publication classification and zero-address dependency bytecode ordering against `PackageDependencies::new` and `get_dependency_sorted_modules` at `testnet-v1.85.2`.
+- Fixed lane fixtures: `npm run test:maintenance:mainnet`, `npm run test:maintenance:testnet`, and `npm run test:maintenance:devnet` compare ordered bytes, IDs, digest, lockfile, and full root tests against matching official CLIs. The devnet fixture covers the per-dependency `use_environment` pin from `move-package-alt/src/graph/to_lockfile.rs`. See [fixed lane verification](scripts/maintenance/README.md).
 
 ## 8) Implementation Defaults & Boundaries
 

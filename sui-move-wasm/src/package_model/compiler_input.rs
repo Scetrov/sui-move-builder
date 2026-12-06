@@ -1,5 +1,6 @@
+#[cfg(not(move_compiler_diagnostic_settings))]
+use move_compiler::diagnostics::warning_filters::WarningFiltersBuilder;
 use move_compiler::{
-    diagnostics::warning_filters::WarningFiltersBuilder,
     editions::{Edition, Flavor},
     shared::{NumericalAddress, PackageConfig, PackagePaths},
 };
@@ -18,11 +19,13 @@ use super::types::{
     CompilerInput, CompilerInputMode, PackageGroup, ResolvedPackageSnapshot, RootPackageSnapshot,
 };
 
+#[cfg_attr(move_compiler_diagnostic_settings, allow(clippy::needless_update))]
 fn compiler_package_config(is_dependency: bool, edition: Edition, flavor: Flavor) -> PackageConfig {
     PackageConfig {
         is_dependency,
         edition,
         flavor,
+        #[cfg(not(move_compiler_diagnostic_settings))]
         warning_filter: WarningFiltersBuilder::new_for_source(),
         ..PackageConfig::default()
     }
@@ -118,6 +121,16 @@ pub(crate) fn build_compiler_input(
     dep_packages: &[PackageGroup],
     mode: CompilerInputMode,
 ) -> Result<CompilerInput, String> {
+    #[cfg(move_compiler_diagnostic_settings)]
+    if let Some(manifest) = files.get("Move.toml") {
+        let manifest: toml::Value =
+            toml::from_str(manifest).map_err(|error| format!("Invalid Move.toml: {error}"))?;
+        if manifest.get("warnings").is_some() || manifest.get("lints").is_some() {
+            return Err(
+                "Move.toml diagnostic overrides are not supported by this WASM compiler".to_owned(),
+            );
+        }
+    }
     let root_snapshot = root_package_snapshot(files, mode.set_unpublished_deps_to_zero())?;
     let dependency_paths = dependency_file_paths(dep_packages);
     let root_targets =
@@ -127,6 +140,20 @@ pub(crate) fn build_compiler_input(
     let mut dep_package_paths = Vec::new();
     let mut dependency_ids_by_name = Vec::new();
     let mut emitted_dependency_ids = HashSet::<[u8; 32]>::new();
+
+    if !mode.root_test_mode() && !mode.set_unpublished_deps_to_zero() {
+        let unpublished = dep_packages
+            .iter()
+            .filter(|package| package.unpublished)
+            .map(|package| package.display_name.as_deref().unwrap_or(&package.name))
+            .collect::<std::collections::BTreeSet<_>>();
+        if !unpublished.is_empty() {
+            return Err(format!(
+                "Unpublished dependencies: {}. Enable withUnpublishedDependencies to compile them as 0x0.",
+                unpublished.into_iter().collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
 
     for pkg_group in dep_packages {
         if !mode.set_unpublished_deps_to_zero()
@@ -144,9 +171,11 @@ pub(crate) fn build_compiler_input(
             mode.set_unpublished_deps_to_zero(),
         )?;
 
-        if let Some((sort_name, bytes)) = dependency_output_id_entry(&snapshot) {
-            if emitted_dependency_ids.insert(bytes) {
-                dependency_ids_by_name.push((sort_name, bytes));
+        if !pkg_group.unpublished {
+            if let Some((sort_name, bytes)) = dependency_output_id_entry(&snapshot) {
+                if emitted_dependency_ids.insert(bytes) {
+                    dependency_ids_by_name.push((sort_name, bytes));
+                }
             }
         }
 

@@ -1,5 +1,5 @@
 #[cfg(feature = "testing")]
-use move_compiler::{linters::LintLevel, Compiler};
+use move_compiler::Compiler;
 use move_core_types::account_address::AccountAddress;
 #[cfg(feature = "testing")]
 use move_unit_test::{vm_test_setup::VMTestSetup, UnitTestingConfig};
@@ -23,11 +23,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 #[cfg(feature = "testing")]
 use sui_protocol_config::ProtocolConfig;
+#[cfg(all(feature = "testing", not(sui_test_store_implicit_objects)))]
+use sui_types::in_memory_storage::InMemoryStorage;
 #[cfg(feature = "testing")]
 use sui_types::{
     base_types::{SuiAddress, TxContext},
     digests::TransactionDigest,
-    in_memory_storage::InMemoryStorage,
     metrics::ExecutionMetrics,
 };
 use wasm_bindgen::prelude::*;
@@ -204,10 +205,19 @@ impl SuiWasmVMTestSetup {
     }
 }
 
+#[cfg(all(feature = "testing", sui_test_store_implicit_objects))]
+struct SuiWasmExtensionsBuilder<'a> {
+    store: sui_move_natives::test_scenario::InMemoryTestStore,
+    protocol_config: &'a ProtocolConfig,
+}
+
 #[cfg(feature = "testing")]
 impl VMTestSetup for SuiWasmVMTestSetup {
     type Meter<'a> = GasStatus<'a>;
+    #[cfg(not(sui_test_store_implicit_objects))]
     type ExtensionsBuilder<'a> = sui_move_natives::test_scenario::InMemoryTestStore;
+    #[cfg(sui_test_store_implicit_objects)]
+    type ExtensionsBuilder<'a> = SuiWasmExtensionsBuilder<'a>;
 
     fn new_meter<'a>(&'a self, execution_bound: Option<u64>) -> Self::Meter<'a> {
         match execution_bound {
@@ -224,7 +234,13 @@ impl VMTestSetup for SuiWasmVMTestSetup {
     }
 
     fn vm_config(&self) -> VMConfig {
-        VMConfig::default()
+        #[cfg(not(sui_test_store_implicit_objects))]
+        return VMConfig::default();
+        #[cfg(sui_test_store_implicit_objects)]
+        VMConfig::new_for_test(
+            true,
+            self.protocol_config.package_arena_size_in_bytes_as_option(),
+        )
     }
 
     fn native_function_table(&self) -> NativeFunctionTable {
@@ -232,25 +248,60 @@ impl VMTestSetup for SuiWasmVMTestSetup {
     }
 
     fn new_extensions_builder(&self) -> Self::ExtensionsBuilder<'_> {
-        sui_move_natives::test_scenario::InMemoryTestStore(RefCell::new(InMemoryStorage::default()))
+        #[cfg(not(sui_test_store_implicit_objects))]
+        return sui_move_natives::test_scenario::InMemoryTestStore(RefCell::new(
+            InMemoryStorage::default(),
+        ));
+        #[cfg(sui_test_store_implicit_objects)]
+        SuiWasmExtensionsBuilder {
+            store: Default::default(),
+            protocol_config: &self.protocol_config,
+        }
     }
 
-    fn new_native_context_extensions<'ext>(
-        &self,
-        store: &'ext Self::ExtensionsBuilder<'_>,
+    fn new_native_context_extensions<'a, 'ext>(
+        &'a self,
+        builder: &'ext Self::ExtensionsBuilder<'a>,
     ) -> NativeContextExtensions<'ext> {
         let mut ext = NativeContextExtensions::default();
         let registry = prometheus::Registry::new();
         let metrics = Arc::new(ExecutionMetrics::new(&registry));
 
-        ext.add(sui_move_natives::object_runtime::ObjectRuntime::new(
-            store,
-            BTreeMap::new(),
-            false,
-            Box::leak(Box::new(ProtocolConfig::get_for_max_version_UNSAFE())),
-            metrics,
-            0,
-        ));
+        #[cfg(not(sui_test_store_implicit_objects))]
+        let store = {
+            ext.add(sui_move_natives::object_runtime::ObjectRuntime::new(
+                builder,
+                BTreeMap::new(),
+                false,
+                Box::leak(Box::new(ProtocolConfig::get_for_max_version_UNSAFE())),
+                metrics,
+                0,
+            ));
+            builder
+        };
+        #[cfg(sui_test_store_implicit_objects)]
+        let store = {
+            // Follow sui-move::unit_test::SuiVMTestSetup: the test store also
+            // resolves implicit system objects and starts with no input objects.
+            let store = &builder.store;
+            ext.add(
+                sui_move_natives::object_runtime::ObjectRuntime::new(
+                    store,
+                    store,
+                    BTreeMap::new(),
+                    false,
+                    builder.protocol_config,
+                    metrics,
+                    0,
+                    false,
+                )
+                .expect("No inputs to validate"),
+            );
+            ext.add(sui_move_natives::scratch::ScratchRuntime::new(
+                builder.protocol_config,
+            ));
+            store
+        };
         ext.add(sui_move_natives::NativesCostTable::from_protocol_config(
             &self.protocol_config,
         ));
@@ -439,7 +490,11 @@ fn test_impl(
         }
         modes
     };
-    let build_config = compiler_support::compiler_build_config(false, LintLevel::None, test_modes);
+    let build_config = compiler_support::compiler_build_config(
+        false,
+        compiler_support::LintLevel::None,
+        test_modes,
+    );
     let compiler = compiler_support::configure_compiler_for_sui(compiler, &build_config);
     let (files_info, comments_and_compiler_res) =
         match compiler.run::<{ move_compiler::PASS_CFGIR }>() {

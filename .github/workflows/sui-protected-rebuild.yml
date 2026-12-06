@@ -1,0 +1,53 @@
+name: Sui protected rebuild
+
+on:
+  workflow_run:
+    workflows: [Sui compatibility signal]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rebuild:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.id == github.event.repository.id
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }} # workflow_run's protected default-branch SHA
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Verify signed tag and rebuild without publication authority
+        env:
+          SUI_MAINTENANCE_APPROVAL: ${{ vars.SUI_MAINTENANCE_APPROVAL }}
+        run: node scripts/maintenance/hosted-verification.mjs rebuild "$RUNNER_TEMP/sui-verified-package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sui-verified-package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sui-verified-package
+          if-no-files-found: error
+          retention-days: 7
+
+  check-package:
+    needs: rebuild
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sui-verified-package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sui-verified-package
+      - name: Recheck same-run artifact binding without executing candidate code
+        env:
+          SUI_MAINTENANCE_APPROVAL: ${{ vars.SUI_MAINTENANCE_APPROVAL }}
+        run: node scripts/maintenance/hosted-verification.mjs check-package "$RUNNER_TEMP/sui-verified-package"

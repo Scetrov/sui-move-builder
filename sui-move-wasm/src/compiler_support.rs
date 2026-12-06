@@ -1,7 +1,11 @@
 use base64::{engine::general_purpose, Engine as _};
 use move_bytecode_utils::Modules;
 use move_compiler::compiled_unit::AnnotatedCompiledModule;
-use move_compiler::{linters::LintLevel, Compiler, Flags};
+#[cfg(not(move_compiler_diagnostic_settings))]
+pub(crate) use move_compiler::linters::LintLevel;
+#[cfg(move_compiler_diagnostic_settings)]
+pub(crate) use move_compiler::linters::LintSelection as LintLevel;
+use move_compiler::{Compiler, Flags};
 use move_core_types::{account_address::AccountAddress, language_storage::ModuleId};
 use move_symbol_pool::Symbol;
 use serde::Deserialize;
@@ -213,6 +217,19 @@ fn compiler_flags_for_build_config(build_config: &CompilerBuildConfig) -> Flags 
         .set_modes(build_config.modes.clone())
 }
 
+#[cfg(move_compiler_diagnostic_settings)]
+pub(crate) fn configure_compiler_for_sui(
+    compiler: Compiler,
+    build_config: &CompilerBuildConfig,
+) -> Compiler {
+    // Mirrors move-package-compilation::compilation::build_for_driver for
+    // manifests without diagnostic overrides (checked during input assembly).
+    compiler
+        .set_flags(compiler_flags_for_build_config(build_config))
+        .set_diagnostic_filters(build_config.lint_level, Default::default())
+}
+
+#[cfg(not(move_compiler_diagnostic_settings))]
 pub(crate) fn configure_compiler_for_sui(
     compiler: Compiler,
     build_config: &CompilerBuildConfig,
@@ -354,6 +371,10 @@ pub(crate) fn compile_impl(
                 ModuleId,
                 move_compiler::compiled_unit::NamedCompiledModule,
             )> = Vec::new();
+            // The CLI sorts the entire module graph before selecting zero-address
+            // modules for a dump that includes unpublished dependencies.
+            let include_unpublished =
+                options.with_unpublished_dependencies && options.compile_intent.root_as_zero();
             for unit in units {
                 let pkg_name = unit
                     .named_module
@@ -365,7 +386,7 @@ pub(crate) fn compile_impl(
                     || pkg_name == root_package_name
                     || unit.named_module.package_name.is_none();
 
-                if is_root {
+                if is_root || include_unpublished {
                     let id = unit.named_module.module.self_id();
                     module_infos.push((id, unit.named_module));
                 }
@@ -403,7 +424,10 @@ pub(crate) fn compile_impl(
             // Serialize in compiler-provided order (already dependency-topological).
             let mut modules = vec![];
             let mut module_bytes = vec![];
-            for (_idx, (_id, module)) in module_infos.iter().enumerate() {
+            for (id, module) in &module_infos {
+                if include_unpublished && id.address() != &AccountAddress::ZERO {
+                    continue;
+                }
                 let bytes = module.serialize();
                 module_bytes.push(bytes.clone());
                 modules.push(general_purpose::STANDARD.encode(&bytes));

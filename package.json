@@ -1,5 +1,5 @@
 {
-  "name": "@zktx.io/sui-move-builder",
+  "name": "@scetrov/sui-move-builder",
   "version": "0.5.1",
   "description": "Build Move packages in web or Node.js with dependency fetching and dump outputs.",
   "keywords": [
@@ -13,11 +13,11 @@
   "author": "zktx.io",
   "repository": {
     "type": "git",
-    "url": "https://github.com/zktx-io/sui-move-builder.git"
+    "url": "https://github.com/Scetrov/sui-move-builder.git"
   },
-  "homepage": "https://github.com/zktx-io/sui-move-builder",
+  "homepage": "https://github.com/Scetrov/sui-move-builder",
   "bugs": {
-    "url": "https://github.com/zktx-io/sui-move-builder/issues"
+    "url": "https://github.com/Scetrov/sui-move-builder/issues"
   },
   "type": "module",
   "main": "./dist/lite/index.cjs",
@@ -84,6 +84,10 @@
     "dev:browser-parity": "node test/browser-parity-server.mjs",
     "test": "node test/integration/run.mjs default",
     "test:parity": "node test/integration/run.mjs parity",
+    "test:maintenance:policy": "node test/integration/run.mjs maintenance-policy",
+    "test:maintenance:mainnet": "node test/integration/run.mjs maintenance-mainnet-parity",
+    "test:maintenance:testnet": "node test/integration/run.mjs maintenance-testnet-parity",
+    "test:maintenance:devnet": "node test/integration/run.mjs maintenance-devnet-parity",
     "test:audit": "node test/integration/run.mjs audit",
     "test:browser": "node test/integration/run.mjs browser",
     "release:check": "npm run typecheck && npm run lint && npm run format:check && npm run test",

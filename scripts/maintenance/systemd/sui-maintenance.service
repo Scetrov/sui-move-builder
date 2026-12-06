@@ -1,0 +1,13 @@
+[Unit]
+Description=Sui network maintenance credentialless canary
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/sui-maintenance/recipe.env
+StateDirectory=sui-maintenance
+UMask=0077
+TimeoutStartSec=2h 1min
+MemoryMax=12G
+CPUQuota=400%
+TasksMax=256
+ExecStart=/usr/bin/env bash %h/.local/share/sui-move-builder/scripts/maintenance/run-canary.sh ${STATE_DIRECTORY} ${REVIEWED_RECIPE_COMMIT}

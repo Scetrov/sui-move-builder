@@ -34,7 +34,7 @@
       "bytecodeVersion": 7,
       "bytecodeFlavor": 5,
       "selectionReason": "Current verifier for decoded bytecode version 7 from sui-version.json.",
-      "packageName": "@zktx.io/sui-move-builder",
+      "packageName": "@scetrov/sui-move-builder",
       "verificationWasmPath": "dist/verification/sui_move_wasm_bg.wasm",
       "knownFixtures": [],
       "epochId": "v7-current"
@@ -47,7 +47,8 @@
       "reqwestVersion": "0.11.20",
       "fastcryptoRev": "4988a4744fcaf8bc7f60bf660d9a223ed0f54cc6",
       "dependencyVersionPins": {
-        "mio@1.2.0": "1.0.3"
+        "mio@1": "1.0.3",
+        "proptest@1": "1.6.0"
       },
       "sourceVariantPath": "sui-move-wasm/variants/sui-1.26.2/src",
       "tag": "mainnet-v1.26.2",
@@ -56,7 +57,7 @@
       "bytecodeVersion": 6,
       "bytecodeFlavor": null,
       "selectionReason": "Legacy verifier candidate for the final mainnet decoded bytecode version 6 source before version 7.",
-      "packageName": "@zktx.io/sui-move-builder",
+      "packageName": "@scetrov/sui-move-builder",
       "verificationWasmPath": "dist/verification/v6/classic/sui_move_wasm_bg.wasm",
       "knownFixtures": [
         {
@@ -97,7 +98,7 @@
       "bytecodeVersion": 6,
       "bytecodeFlavor": null,
       "selectionReason": "Legacy verifier candidate for decoded bytecode version 6 with later 2024 compiler capability. Clean mainnet compiler-capability inventory identifies mainnet-v1.58.3 as the first tag in the mainnet-v1.58.3 through mainnet-v1.71.1 capability group. Deepbookv3 and Deeptrade fixture Move.lock Sui framework revisions match the same capability group. Deeptrade exact proof records this verifier's route value; runtime route membership is defined by bytecodeVersions candidates.",
-      "packageName": "@zktx.io/sui-move-builder",
+      "packageName": "@scetrov/sui-move-builder",
       "verificationWasmPath": "dist/verification/v6/v7source-2024/sui_move_wasm_bg.wasm",
       "knownFixtures": [
         {
@@ -140,7 +141,7 @@
       "bytecodeVersion": 6,
       "bytecodeFlavor": null,
       "selectionReason": "Investigation-only verifier entry for decoded bytecode version 6 with early v7-era ModuleLabel capability. Runtime route membership is defined by bytecodeVersions candidates.",
-      "packageName": "@zktx.io/sui-move-builder",
+      "packageName": "@scetrov/sui-move-builder",
       "verificationWasmPath": "dist/verification/v6/v7source-2024beta/sui_move_wasm_bg.wasm",
       "knownFixtures": []
     }

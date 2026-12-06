@@ -61,6 +61,7 @@ interface LockfileV4PlanPackage {
   source: LockfileV4PlanSource;
   deps?: Record<string, string>;
   manifestDigest?: string;
+  useEnvironment?: string;
   files?: Record<string, string>;
 }
 

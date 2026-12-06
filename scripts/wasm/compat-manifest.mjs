@@ -70,6 +70,18 @@ export async function loadCompatManifest(compatDir) {
   }
 
   assertManifest(manifest.schemaVersion === 1, "schemaVersion must be 1");
+  const modernCompilerCommits =
+    manifest.modernCompilerCommits === undefined
+      ? []
+      : manifest.modernCompilerCommits;
+  assertManifest(
+    Array.isArray(modernCompilerCommits) &&
+      modernCompilerCommits.every(
+        (commit) => typeof commit === "string" && /^[0-9a-f]{40}$/.test(commit)
+      ) &&
+      new Set(modernCompilerCommits).size === modernCompilerCommits.length,
+    "modernCompilerCommits must contain unique full commit SHAs"
+  );
   assertManifest(
     isPlainObject(manifest.stubTemplates),
     "stubTemplates must be an object"
@@ -128,6 +140,7 @@ export async function loadCompatManifest(compatDir) {
     stubTemplates: manifest.stubTemplates,
     offendingCrates: manifest.offendingCrates,
     emptyStubCrates,
+    modernCompilerCommits,
     filePatches: manifest.filePatches,
     manifestPath,
   };

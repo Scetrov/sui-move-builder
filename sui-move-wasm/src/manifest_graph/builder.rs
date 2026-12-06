@@ -70,27 +70,30 @@ pub(super) fn add_package(
     snapshot: ManifestGraphPackageSnapshot,
     package_id_hint: &str,
     is_root: bool,
+    environment: &str,
     input: &ManifestGraphInput,
     known_by_source: &BTreeMap<String, ManifestGraphPackageSnapshot>,
-    source_to_id: &mut BTreeMap<String, String>,
+    source_to_id: &mut BTreeMap<(String, String), String>,
     name_to_suffix: &mut BTreeMap<String, usize>,
     nodes: &mut Vec<ManifestGraphNode>,
     edges: &mut Vec<LockfileV4ValidatedEdge>,
     requests: &mut BTreeMap<String, ManifestGraphFetchRequest>,
 ) -> Result<String, HelperError> {
-    let snapshot_source_key = source_key(&snapshot.source);
+    // move-package-alt::graph::builder keys visited packages by path and chosen environment.
+    let node_key = |source| (environment.to_owned(), source);
+    let snapshot_source_key = node_key(source_key(&snapshot.source));
     if let Some(existing_id) = source_to_id.get(&snapshot_source_key) {
         return Ok(existing_id.clone());
     }
     if let Some(requested_source) = &snapshot.requested_source {
-        let requested_key = source_key(requested_source);
+        let requested_key = node_key(source_key(requested_source));
         if let Some(existing_id) = source_to_id.get(&requested_key) {
             return Ok(existing_id.clone());
         }
     }
 
     let (manifest, dependencies) = plan_snapshot(
-        &input.environment,
+        environment,
         &input.framework_rev,
         package_id_hint,
         &snapshot,
@@ -117,11 +120,12 @@ pub(super) fn add_package(
 
     source_to_id.insert(snapshot_source_key, package_id.clone());
     if let Some(requested_source) = &snapshot.requested_source {
-        source_to_id.insert(source_key(requested_source), package_id.clone());
+        source_to_id.insert(node_key(source_key(requested_source)), package_id.clone());
     }
 
     let node_index = nodes.len();
     nodes.push(ManifestGraphNode {
+        use_environment: environment.to_owned(),
         id: package_id.clone(),
         source: snapshot.source.clone(),
         files: snapshot.files.clone(),
@@ -133,13 +137,15 @@ pub(super) fn add_package(
     for dependency in dependencies {
         let dependency_source = plan_source_to_lockfile_source(&dependency.source);
         let dependency_key = source_key(&dependency_source);
-        let target_id = if let Some(existing_id) = source_to_id.get(&dependency_key) {
+        let dependency_node_key = (dependency.use_environment.clone(), dependency_key.clone());
+        let target_id = if let Some(existing_id) = source_to_id.get(&dependency_node_key) {
             Some(existing_id.clone())
         } else if let Some(dependency_snapshot) = known_by_source.get(&dependency_key) {
             Some(add_package(
                 dependency_snapshot.clone(),
                 &dependency.name,
                 false,
+                &dependency.use_environment,
                 input,
                 known_by_source,
                 source_to_id,

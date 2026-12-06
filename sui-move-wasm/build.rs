@@ -211,6 +211,23 @@ fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     emit_system_package_snapshot(&manifest_dir);
     let repo_root = manifest_dir.join("../..");
+    // Select the diagnostic API exposed by the prepared Move compiler. Historical
+    // verifier workspaces still use per-package warning filters.
+    let compiler_diagnostics =
+        repo_root.join("external-crates/move/crates/move-compiler/src/diagnostics/config.rs");
+    println!("cargo:rustc-check-cfg=cfg(move_compiler_diagnostic_settings)");
+    println!("cargo:rerun-if-changed={}", compiler_diagnostics.display());
+    if compiler_diagnostics.is_file() {
+        println!("cargo:rustc-cfg=move_compiler_diagnostic_settings");
+    }
+    let test_store = repo_root.join("sui-execution/latest/sui-move-natives/src/test_scenario.rs");
+    println!("cargo:rustc-check-cfg=cfg(sui_test_store_implicit_objects)");
+    println!("cargo:rerun-if-changed={}", test_store.display());
+    if fs::read_to_string(test_store).is_ok_and(|source| {
+        source.contains("impl ImplicitSystemObjectResolver for InMemoryTestStore")
+    }) {
+        println!("cargo:rustc-cfg=sui_test_store_implicit_objects");
+    }
     let lock_path = repo_root.join("Cargo.lock");
     if let Ok(lock_contents) = fs::read_to_string(&lock_path) {
         if let Some(version) = package_version_from_lock(&lock_contents, "sui-move") {

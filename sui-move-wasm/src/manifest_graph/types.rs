@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ManifestPackagePlanDependency {
+    #[serde(skip_serializing)]
+    pub(super) use_environment: String,
     pub(super) name: String,
     pub(super) source: ManifestPackagePlanSource,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -69,6 +71,7 @@ pub(super) struct ManifestGraphFetchRequest {
 }
 
 pub(super) struct ManifestGraphNode {
+    pub(super) use_environment: String,
     pub(super) id: String,
     pub(super) source: LockfileV4Source,
     pub(super) files: BTreeMap<String, String>,

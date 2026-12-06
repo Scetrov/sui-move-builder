@@ -142,7 +142,23 @@ pub(crate) fn plan_from_toml(
             root_ids.push(package_id.clone());
         }
         lockfile_order.push(package_id.clone());
+        let use_environment = pin
+            .get("use_environment")
+            .map(|value| {
+                value
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        HelperError::new(format!(
+                            "Move.lock V4 pinned.{}.{} has an invalid use_environment",
+                            environment, package_id
+                        ))
+                    })
+            })
+            .transpose()?;
         packages.push(LockfileV4PlanPackage {
+            use_environment,
             id: package_id.clone(),
             source,
             deps: parse_deps(pin),

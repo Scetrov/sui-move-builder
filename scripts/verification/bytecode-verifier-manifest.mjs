@@ -6,6 +6,7 @@ import { loadBytecodeVersionSourceRecords } from "./bytecode-version-source-reco
 import { getRepoRoot } from "./repo-root.mjs";
 
 const require = createRequire(import.meta.url);
+const distributionPackageName = require("../../package.json").name;
 
 export { getRepoRoot } from "./repo-root.mjs";
 
@@ -219,8 +220,8 @@ export function validateBytecodeVerifierManifest(
     );
     assertString(entry.packageName, `${label}: ${verifierId}.packageName`);
     assertValue(
-      entry.packageName === "@zktx.io/sui-move-builder",
-      `${label}: ${verifierId}.packageName must be @zktx.io/sui-move-builder for bundled-lazy distribution`
+      entry.packageName === distributionPackageName,
+      `${label}: ${verifierId}.packageName must be ${distributionPackageName} for bundled-lazy distribution`
     );
     assertString(
       entry.verificationWasmPath,

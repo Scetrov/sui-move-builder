@@ -25,6 +25,8 @@ pub(crate) struct PackageGroup {
     #[serde(default, rename = "publishedIdForOutput")]
     pub(super) published_id_for_output: Option<String>,
     #[serde(default)]
+    pub(super) unpublished: bool,
+    #[serde(default)]
     pub(super) manifest: Option<PackageGroupManifest>,
     #[serde(default, rename = "rootDependencyAliases")]
     pub(super) root_dependency_aliases: Vec<String>,
