@@ -45,7 +45,9 @@ Keep publication and signing disabled. For a cold measurement, use an empty buil
 
 ## Deferred deployment and publication
 
-An hourly deployment uses the existing `systemd/sui-maintenance.service` and `.timer` with an approved recipe and dedicated state directory. The timer's `Persistent=true` catches up once, not once per missed tick. If deployed, pause scheduling with `systemctl --user disable --now sui-maintenance.timer` and let the active service finish or stop it explicitly. A stopped build is never green. Do not configure the timer, Grafana ingestion, signing, or publication as part of local qualification.
+The generic hourly deployment uses `systemd/sui-maintenance.service` and `.timer` with an approved recipe and dedicated state directory. Its `Persistent=true` timer catches up once, not once per missed tick. A stopped build is never green. Local qualification does not configure a timer, Grafana ingestion, signing, or publication.
+
+**Habiki is managed exclusively through `~/source/nixos`.** Make all Habiki changes there, including enablement, limits, scheduling, and rollback; follow `docs/sui-maintenance.md` in that checkout and use its Habiki-targeted deployment. Do not copy the generic units to Habiki or change its services, state, or configuration directly over SSH. The deployed NixOS unit is discovery-only and rejects candidate recipes.
 
 ### Hosted handoff controls
 
