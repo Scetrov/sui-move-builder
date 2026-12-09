@@ -24,6 +24,13 @@ function parseLedger(text) {
       `Invalid ledger ${field}`
     );
   }
+  assert.ok(
+    value.withdrawnTags === undefined ||
+      (value.withdrawnTags &&
+        typeof value.withdrawnTags === "object" &&
+        !Array.isArray(value.withdrawnTags)),
+    "Invalid ledger withdrawnTags"
+  );
   return value;
 }
 

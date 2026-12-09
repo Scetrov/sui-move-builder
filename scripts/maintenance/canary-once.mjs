@@ -3,7 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCanary } from "./canary.mjs";
 import { digest } from "./candidate-policy.mjs";
-import { discoverOfficialReleases, lanes } from "./discovery.mjs";
+import {
+  discoverOfficialReleases,
+  lanes,
+  loadWithdrawalApprovals,
+} from "./discovery.mjs";
 import { writeCanaryMetrics } from "./metrics.mjs";
 import {
   createReviewedValidator,
@@ -33,11 +37,15 @@ if (bavail * bsize < minFree)
   throw new Error("Canary state filesystem needs at least 20 GiB free");
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const reviewed = await loadReviewedRecipes(directory);
+const approvals = await loadWithdrawalApprovals(
+  process.env.SUI_MAINTENANCE_WITHDRAWALS_FILE
+);
 const ledger = await runCanary({
   stateDir: directory,
   recipeHash: digest(JSON.stringify([reviewedRecipeId, reviewed.text])),
   retryLanes: retryLane ? [retryLane] : [],
-  discover: discoverOfficialReleases,
+  discover: (previous, confirmed) =>
+    discoverOfficialReleases(previous, { approvals, confirmed }),
   reconcile: (latest) =>
     reconcilePublication(latest, {
       readHosted: readHostedReceipts(directory),
@@ -57,6 +65,13 @@ for (const lane of lanes) {
       lane,
       discovery: state.discovery,
       head: state.head?.tag,
+      ...(ledger.withdrawnTags
+        ? {
+            withdrawn: Object.keys(ledger.withdrawnTags).filter((tag) =>
+              tag.startsWith(`${lane}-`)
+            ),
+          }
+        : {}),
       lastAttempt: state.lastAttempt,
     })
   );

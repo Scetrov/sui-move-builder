@@ -7,7 +7,10 @@ import path from "node:path";
 import {
   acquireOfficialCli,
   assertOfficialCliIdentity,
+  discoverOfficialReleases,
   listOfficialReleases,
+  loadWithdrawalApprovals,
+  releaseCoordinates,
   resolveOfficialRelease,
   selectOfficialReleases,
 } from "../../scripts/maintenance/discovery.mjs";
@@ -15,8 +18,10 @@ import {
 const commit = (digit) => digit.repeat(40);
 const url = (tag) =>
   `https://github.com/MystenLabs/sui/releases/download/${tag}/sui-${tag}-ubuntu-x86_64.tgz`;
+let nextReleaseId = 1;
 function release(tag, fields = {}) {
   return {
+    id: nextReleaseId++,
     tag_name: tag,
     draft: false,
     prerelease: false,
@@ -64,8 +69,36 @@ assert.deepEqual(
   ["devnet-v1.10.0"]
 );
 
+assert.deepEqual(releaseCoordinates(selected.mainnet.stable), {
+  lane: "mainnet",
+  branch: "mainnet",
+  releaseTag: "mainnet-v1.10.0",
+  packageName: "@scetrov/sui-wasm-builder-mainnet",
+  packageVersion: "1.10.0",
+  distTag: "latest",
+});
+assert.notEqual(
+  releaseCoordinates(selected.mainnet.stable).packageName,
+  releaseCoordinates(selected.testnet.stable).packageName
+);
+const preview = releaseCoordinates(selected.mainnet.head);
+assert.equal(preview.releaseTag, "mainnet-v1.11.0-gh.3");
+assert.equal(preview.packageVersion, "1.11.0-gh.3");
+assert.equal(preview.distTag, "preview");
+const explicit = releaseCoordinates({
+  ...selected.mainnet.head,
+  tag: "mainnet-v1.11.0-gh.3",
+});
+assert.equal(explicit.packageVersion, "1.11.0-upstream.gh.3");
+assert.throws(
+  () => releaseCoordinates({ ...selected.mainnet.head, releaseId: 0 }),
+  /unverified upstream release identity/
+);
+
 for (const observed of [
   { "mainnet-v1.10.0": { commit: commit("b") } },
+  { "mainnet-v1.10.0": { commit: commit("1"), releaseId: 20 } },
+  { "mainnet-v1.10.0": { commit: commit("1"), prerelease: true } },
   { "mainnet-v1.8.0": { commit: commit("a") } },
   { "mainnet-v1.10.0": { commit: commit("1"), tagObject: commit("a") } },
 ]) {
@@ -175,8 +208,95 @@ await assert.rejects(
   /Official release response does not match/
 );
 
+assert.deepEqual(
+  await resolveOfficialRelease("mainnet-v1.11.0", commit("2"), {
+    ...exact,
+    fetchImpl: async () => globalThis.Response.json(records[2]),
+  }),
+  selected.mainnet.validation[1]
+);
+
 const tmp = await fs.mkdtemp(path.join(tmpdir(), "sui-cli-discovery-"));
 try {
+  const prior = { commit: commit("4"), releaseId: records[4].id };
+  const withdrawn = records[4].tag_name;
+  const priorTags = { [withdrawn]: prior };
+  const available = release("testnet-v1.9.0");
+  const releaseList = [
+    ...records.filter(({ tag_name }) => tag_name !== withdrawn),
+    available,
+  ];
+  const officialRefs = [
+    ...tags.filter(({ tag }) => tag !== withdrawn),
+    { tag: available.tag_name, commit: commit("a") },
+  ];
+  const approval = {
+    tag: withdrawn,
+    ...prior,
+    reason: "Reviewed upstream absence",
+  };
+  const approvalFile = path.join(tmp, "withdrawals.json");
+  await fs.writeFile(
+    approvalFile,
+    JSON.stringify({ schemaVersion: 1, withdrawals: [approval] }),
+    { mode: 0o600 }
+  );
+  const approvals = await loadWithdrawalApprovals(approvalFile);
+  assert.deepEqual(approvals, [approval]);
+  await fs.chmod(approvalFile, 0o666);
+  await assert.rejects(
+    loadWithdrawalApprovals(approvalFile),
+    /Invalid reviewed withdrawal policy file/
+  );
+
+  const check = ({
+    status = 404,
+    refs = officialRefs,
+    listed = releaseList,
+    ...overrides
+  } = {}) =>
+    discoverOfficialReleases(priorTags, {
+      approvals,
+      getTags: () => refs,
+      fetchImpl: async (endpoint) =>
+        endpoint.includes("/tags/")
+          ? new globalThis.Response(null, { status })
+          : globalThis.Response.json(listed),
+      ...overrides,
+    });
+  const resumed = await check();
+  assert.equal(resumed.testnet.status, "ok");
+  assert.equal(resumed.testnet.head.tag, available.tag_name);
+  assert.deepEqual(resumed.testnet.withdrawals, [approval]);
+  assert.deepEqual(
+    priorTags,
+    { [withdrawn]: prior },
+    "Discovery must not erase the observed identity"
+  );
+  for (const status of [200, 401, 403, 429, 500]) {
+    const inconclusive = await check({ status });
+    assert.match(inconclusive.testnet.error, /did not confirm withdrawal/);
+    assert.equal(inconclusive.mainnet.status, "ok");
+  }
+  const mismatched = await check({
+    approvals: [{ ...approval, releaseId: 900 }],
+  });
+  assert.match(mismatched.testnet.error, /does not match the observed release/);
+  const changed = await check({
+    refs: [...officialRefs, { tag: withdrawn, commit: commit("b") }],
+  });
+  assert.match(changed.testnet.error, /Withdrawn release Git ref changed/);
+  const retained = await check({
+    approvals: [],
+    confirmed: {
+      [withdrawn]: { ...approval, recordedAt: "2026-12-08T00:00:00Z" },
+    },
+    listed: [...releaseList, records[4]],
+    refs: [...officialRefs, { tag: withdrawn, commit: prior.commit }],
+  });
+  assert.match(retained.testnet.error, /Withdrawn release reappeared/);
+  assert.equal(retained.mainnet.status, "ok");
+
   const mockCli = path.join(tmp, "sui");
   const archive = path.join(tmp, "test.tgz");
   await fs.writeFile(

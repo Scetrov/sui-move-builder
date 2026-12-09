@@ -174,6 +174,42 @@ try {
     /sui_canary_prerelease_info\{lane="mainnet".*outcome="blocked"/
   );
 
+  const approvedWithdrawal = {
+    tag: prerelease.tag,
+    commit: prerelease.commit,
+    reason: "Reviewed upstream withdrawal",
+  };
+  const observation = (await loadLedger(stateDir)).observedTags[prerelease.tag];
+  await runCanary({
+    stateDir,
+    recipeHash: "c".repeat(64),
+    clock: () => now,
+    discover: async () => ({
+      ...result,
+      mainnet: { ...result.mainnet, withdrawals: [approvedWithdrawal] },
+    }),
+    validate: async () => ({ status: "green", stage: "parity" }),
+  });
+  const persisted = await loadLedger(stateDir);
+  assert.deepEqual(persisted.observedTags[prerelease.tag], observation);
+  assert.deepEqual(persisted.withdrawnTags[prerelease.tag], {
+    ...approvedWithdrawal,
+    recordedAt: new Date(now).toISOString(),
+  });
+  await runCanary({
+    stateDir,
+    recipeHash: "c".repeat(64),
+    discover: async (_, confirmed) => {
+      assert.deepEqual(confirmed, persisted.withdrawnTags);
+      return result;
+    },
+    validate: async () => ({ status: "green", stage: "parity" }),
+  });
+  assert.deepEqual(
+    (await loadLedger(stateDir)).withdrawnTags,
+    persisted.withdrawnTags
+  );
+
   // Hold the actual shell entrypoint lock without contacting the network.
   const lock = path.join(stateDir, "canary.lock");
   const blocker = spawn("flock", [lock, "sh", "-c", "printf ready; read x"], {

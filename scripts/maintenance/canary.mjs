@@ -74,7 +74,7 @@ export async function runCanary({
 
   let discovery;
   try {
-    discovery = await discover(ledger.observedTags);
+    discovery = await discover(ledger.observedTags, ledger.withdrawnTags ?? {});
   } catch (error) {
     discovery = Object.fromEntries(
       lanes.map((lane) => [lane, { status: "failed", error: error.message }])
@@ -84,6 +84,13 @@ export async function runCanary({
     const result = discovery[lane];
     const state = laneState(ledger, lane);
     state.discovery = { attemptedAt: time(), status: result.status };
+    for (const withdrawal of result.withdrawals ?? []) {
+      ledger.withdrawnTags ??= {};
+      ledger.withdrawnTags[withdrawal.tag] ??= {
+        ...withdrawal,
+        recordedAt: time(),
+      };
+    }
     if (result.status !== "ok") {
       state.discovery.reason = result.error;
       continue;
@@ -95,6 +102,8 @@ export async function runCanary({
       ledger.observedTags[release.tag] = {
         commit: release.commit,
         tagObject: release.tagObject,
+        releaseId: release.releaseId,
+        prerelease: release.prerelease,
       };
     }
   }
